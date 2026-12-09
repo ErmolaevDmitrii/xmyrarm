@@ -26,7 +26,7 @@ public:
 
     [[nodiscard]]
     virtual DecodeResult decode(
-        std::span<const uint8_t> bytes
+        std::span<const std::uint8_t> bytes
     ) const = 0;
 };
 

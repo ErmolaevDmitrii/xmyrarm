@@ -4,7 +4,7 @@
 
 namespace xmyrarm {
 
-enum class Architecture : uint64_t {
+enum class Architecture : std::uint64_t {
     rv32i,
     arm64,
     x86_64

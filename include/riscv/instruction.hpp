@@ -1,6 +1,9 @@
 #ifndef RISCV_INSTRUCTION_HPP
 #define RISCV_INSTRUCTION_HPP
 
+#include <cstdint>
+#include <optional>
+
 #include "../instruction.hpp"
 
 namespace xmyrarm {
@@ -35,14 +38,14 @@ union Immediate {
 };
 
 struct Operands {
-    std::optional<uint8_t>   rd;
-    std::optional<uint8_t>   rs1;
-    std::optional<uint8_t>   rs2;
-    std::optional<Immediate> imm;
-    std::optional<uint8_t>   shamt;
-    std::optional<uint8_t>   fm;
-    std::optional<uint8_t>   pred;
-    std::optional<uint8_t>   succ;
+    std::optional<std::uint8_t>   rd;
+    std::optional<std::uint8_t>   rs1;
+    std::optional<std::uint8_t>   rs2;
+    std::optional<Immediate>      imm;
+    std::optional<std::uint8_t>   shamt;
+    std::optional<std::uint8_t>   fm;
+    std::optional<std::uint8_t>   pred;
+    std::optional<std::uint8_t>   succ;
 };
 
 enum class InstructionOpcode : std::uint8_t {
@@ -117,6 +120,10 @@ public:
 
     Architecture architecture() const noexcept override {
         return Architecture::rv32i;
+    }
+
+    std::size_t size() const noexcept override {
+        return 4;
     }
 };
 

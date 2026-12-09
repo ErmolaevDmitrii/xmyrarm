@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(xmyrarm
     src/main.cpp
+    src/riscv/decoder.cpp
     src/jitCode.S
 )
 

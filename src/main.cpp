@@ -110,10 +110,10 @@ int main() {
 
     std::println("{0} Executing the code...", xmyrarmLogStart);
 
-    using JitFunction = uint32_t (*)(uint32_t, uint32_t);
+    using JitFunction = std::uint32_t (*)(std::uint32_t, std::uint32_t);
 
     auto jitFunction = reinterpret_cast<JitFunction>(memory);
-    uint32_t result = jitFunction(1, 2);
+    std::uint32_t result = jitFunction(1, 2);
 
     std::println(
         "{0} Executed the code, result={1}", 

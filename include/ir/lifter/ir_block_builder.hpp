@@ -4,6 +4,7 @@
 #include <memory>
 #include <cstdint>
 #include <cstddef>
+#include <assert.h>
 
 #include "../ir_instruction.hpp"
 #include "../ir_basic_block.hpp"
@@ -18,7 +19,8 @@ public:
 
     explicit IRBlockBuilder(IRBasicBlock& block)
         : next_value_id_ (0),
-          block_         (block)
+          block_         (block),
+          isTerminated_  (false)
         {}
 
     explicit IRBlockBuilder(const IRBlockBuilder&) = delete;
@@ -34,57 +36,64 @@ public:
         std::uint32_t reg
     );
 
-    void emitWriteRegister (
+    void emitWriteRegister(
         IRValue       value,
         std::uint32_t reg
     );
 
-    IRValue emitArithmetic (
+    IRValue emitArithmetic(
         ArithmeticOp op,
         IRType       type,
         IROperand    lhs,
         IROperand    rhs
     );
 
-    IRValue emitLogic (
+    IRValue emitLogic(
         LogicOp   op,
         IRType    type,
         IROperand lhs,
         IROperand rhs
     );
 
-    IRValue emitShift (
+    IRValue emitShift(
         ShiftParameters params,
         IRType          type,
         IROperand       lhs,
         IROperand       rhs
     );
 
-    IRValue emitLoad (
+    IRValue emitLoad(
         LoadParameters params,
         IRType         type,
         IROperand      address
     );
 
-    void emitStore (
+    void emitStore(
         StoreParameters params,
         IROperand       address,
-        IRValue         value
+        IRValue         destination
     );
 
-    void emitBranch (
+    void emitBranch(
         BranchParameters params,
         IROperand        lhs,
         IROperand        rhs
     );
 
-    void emitJump (
+    void emitJump(
         IROperand target
     );
+
+    bool isTerminated(void) const noexcept {
+        return block_.isTerminated();
+    }
 
 private:
     std::uint64_t next_value_id_;
     IRBasicBlock& block_;
+    bool          isTerminated_;
+
+    IRValue createValue(IRType type);
 
     void emit(IRInstructionPtr instruction);
 };

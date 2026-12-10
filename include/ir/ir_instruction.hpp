@@ -1,0 +1,15 @@
+#ifndef IR_IR_INSTRUCTION_HPP
+#define IR_IR_INSTRUCTION_HPP
+
+#include "instruction/ir_instruction.hpp"
+#include "instruction/read_register.hpp"
+#include "instruction/write_register.hpp"
+#include "instruction/arithmetic.hpp"
+#include "instruction/logic.hpp"
+#include "instruction/shift.hpp"
+#include "instruction/branch.hpp"
+#include "instruction/jump.hpp"
+#include "instruction/load.hpp"
+#include "instruction/store.hpp"
+
+#endif

@@ -1,13 +1,14 @@
 #ifndef IR_IR_BASIC_BLOCK
 #define IR_IR_BASIC_BLOCK
 
-#include "instruction/ir_instruction.hpp"
 #include <memory>
 #include <utility>
 #include <vector>
 #include <span>
 #include <cstddef>
 #include <cstdint>
+
+#include "ir_instruction.hpp"
 
 namespace xmyrarm {
 namespace ir {

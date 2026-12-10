@@ -20,7 +20,7 @@ class IRArithmeticInstruction final : public IRInstruction {
 public:
     IRArithmeticInstruction(
         ArithmeticOp op,
-        IRRegister   dst,
+        IRValue      dst,
         IROperand    lhs,
         IROperand    rhs
     )
@@ -39,14 +39,14 @@ public:
         return operands_;
     }
 
-    std::optional<IRRegister>
+    std::optional<IRValue>
     getDestination(void) const noexcept override {
         return destination_;
     }
 
 private:
     ArithmeticOp             operation_;
-    IRRegister               destination_;
+    IRValue                  destination_;
     std::array<IROperand, 2> operands_;
 };
 

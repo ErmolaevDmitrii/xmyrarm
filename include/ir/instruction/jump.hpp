@@ -24,7 +24,7 @@ public:
         return operands_;
     }
 
-    std::optional<IRRegister>
+    std::optional<IRValue>
     getDestination(void) const noexcept override {
         return std::nullopt;
     }

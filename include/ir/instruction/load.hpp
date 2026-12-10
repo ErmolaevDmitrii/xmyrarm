@@ -25,7 +25,7 @@ class IRLoadInstruction final : public IRInstruction {
 public:
     IRLoadInstruction(
         LoadParameters params,
-        IRRegister     dst,
+        IRValue        dst,
         IROperand      addr
     )
         : IRInstruction (IRKind::Load),
@@ -43,14 +43,14 @@ public:
         return address_;
     }
 
-    std::optional<IRRegister>
+    std::optional<IRValue>
     getDestination(void) const noexcept override {
         return destination_;
     }
 
 private:
     LoadParameters           parameters_;
-    IRRegister               destination_;
+    IRValue                  destination_;
     std::array<IROperand, 1> address_;
 };
 

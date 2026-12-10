@@ -1,0 +1,168 @@
+#include "ir/lifter/ir_block_builder.hpp"
+
+namespace xmyrarm {
+namespace ir {
+namespace ir_lifter {
+
+IRImmediate
+IRBlockBuilder::createImmediate(
+    IRType        type,
+    std::uint64_t value
+) const {
+    return IRImmediate {
+        .value = value,
+        .type  = type
+    };
+}
+
+IRValue
+IRBlockBuilder::createValue(IRType type) {
+    return IRValue {
+        .id   = next_value_id_++,
+        .type = type,
+    };
+}
+
+IRValue
+IRBlockBuilder::emitReadRegister(
+    IRType        type,
+    std::uint32_t reg
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRReadRegisterInstruction>(
+        IRGuestRegister{
+            .id   = reg,
+            .type = type
+        },
+        dst
+    ));
+
+    return dst;
+}
+
+void
+IRBlockBuilder::emitWriteRegister(
+    IRValue       value,
+    std::uint32_t reg
+) {
+    emit(std::make_unique<IRWriteRegisterInstruction>(
+        value,
+        IRGuestRegister{
+            .id   = reg,
+            .type = value.type
+        }
+    ));
+}
+
+IRValue
+IRBlockBuilder::emitArithmetic(
+    ArithmeticOp op,
+    IRType       type,
+    IROperand    lhs,
+    IROperand    rhs
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRArithmeticInstruction>(
+        op, dst, lhs, rhs
+    ));
+
+    return dst;
+}
+
+IRValue
+IRBlockBuilder::emitLogic(
+    LogicOp   op,
+    IRType    type,
+    IROperand lhs,
+    IROperand rhs
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRLogicInstruction>(
+        op, dst, lhs, rhs
+    ));
+
+    return dst;
+}
+
+IRValue
+IRBlockBuilder::emitShift(
+    ShiftParameters params,
+    IRType          type,
+    IROperand       lhs,
+    IROperand       rhs
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRShiftInstruction>(
+        params, dst, lhs, rhs
+    ));
+
+    return dst;
+}
+
+IRValue
+IRBlockBuilder::emitLoad(
+    LoadParameters params,
+    IRType         type,
+    IROperand      address
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRLoadInstruction>(
+        params, dst, address
+    ));
+
+    return dst;
+}
+
+void
+IRBlockBuilder::emitStore(
+    StoreParameters params,
+    IROperand       address,
+    IRValue         destination
+) {
+    emit(std::make_unique<IRStoreInstruction>(
+        params, destination, address
+    ));
+
+    return;
+}
+
+void
+IRBlockBuilder::emitBranch(
+    BranchParameters params,
+    IROperand        lhs,
+    IROperand        rhs
+) {
+    emit(std::make_unique<IRBranchInstruction>(
+        params, lhs, rhs
+    ));
+
+    return;
+}
+
+void
+IRBlockBuilder::emitJump(
+    IROperand target
+) {
+    emit(std::make_unique<IRJumpInstruction>(
+        target
+    ));
+
+    return;
+}
+
+void
+IRBlockBuilder::emit(IRInstructionPtr instruction) {
+    assert(!isTerminated());
+
+    block_.append(std::move(instruction));
+    return;
+}
+
+}
+}
+}

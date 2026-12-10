@@ -16,7 +16,7 @@ enum class IRType {
     I64, U64
 };
 
-struct IRRegister {
+struct IRValue {
     std::uint64_t id;
     IRType        type;
 };
@@ -26,12 +26,19 @@ struct IRImmediate {
     IRType        type;
 };
 
+struct IRGuestRegister {
+    std::uint32_t id;
+    IRType        type;
+};
+
 using IROperand = std::variant<
-    IRRegister,
+    IRValue,
     IRImmediate
 >;
 
 enum class IRKind : uint8_t {
+    ReadRegister,
+    WriteRegister,
     Arithmetic,
     Logic,
     Shift,
@@ -50,7 +57,23 @@ public:
     virtual std::span<const IROperand> getSources(void) const noexcept = 0;
 
     [[nodiscard]]
-    virtual std::optional<IRRegister> getDestination(void) const noexcept = 0;
+    virtual std::optional<IRValue> getDestination(void) const noexcept = 0;
+
+    [[nodiscard]]
+    bool hasDestination(void) const noexcept {
+        return getDestination().has_value();
+    }
+
+    [[nodiscard]]
+    bool isTerminator(void) const noexcept {
+        switch (kind_) {
+            case IRKind::Branch:
+            case IRKind::Jump:
+                return true;
+            default:
+                return false;
+        }
+    }
 
     IRKind kind(void) const noexcept {
         return kind_;

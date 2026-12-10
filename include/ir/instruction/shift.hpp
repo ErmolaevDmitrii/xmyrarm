@@ -29,7 +29,7 @@ class IRShiftInstruction final : public IRInstruction {
 public:
     IRShiftInstruction(
         ShiftParameters params,
-        IRRegister      dst,
+        IRValue         dst,
         IROperand       lhs,
         IROperand       rhs
     )
@@ -48,14 +48,14 @@ public:
         return operands_;
     }
 
-    std::optional<IRRegister>
+    std::optional<IRValue>
     getDestination(void) const noexcept override {
         return destination_;
     }
 
 private:
     ShiftParameters          parameters_;
-    IRRegister               destination_;
+    IRValue                  destination_;
     std::array<IROperand, 2> operands_;
 };
 

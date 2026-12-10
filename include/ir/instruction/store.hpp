@@ -25,7 +25,7 @@ class IRStoreInstruction final : public IRInstruction {
 public:
     IRStoreInstruction(
         StoreParameters params,
-        IRRegister      dst,
+        IRValue         dst,
         IROperand       addr
     )
         : IRInstruction (IRKind::Store),
@@ -43,7 +43,7 @@ public:
         return operands_;
     }
 
-    std::optional<IRRegister>
+    std::optional<IRValue>
     getDestination(void) const noexcept override {
         return std::nullopt;
     }

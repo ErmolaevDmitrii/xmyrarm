@@ -9,12 +9,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(xmyrarm
     src/main.cpp
     src/riscv/decoder.cpp
+    src/ir/ir_basic_block.cpp
     src/jitCode.S
 )
 
 target_include_directories(xmyrarm PRIVATE include)
 
-target_compile_options(xmyrarm PRIVATE 
+target_compile_options(xmyrarm PRIVATE
     -Wall 
     -Wextra 
 #    -Wpedantics

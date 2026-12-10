@@ -11,7 +11,9 @@ namespace xmyrarm {
 namespace ir {
 namespace ir_lifter {
 
-enum class LiftError {
+enum class IRLiftError {
+    InstructionNotImplemented,
+    BlockTerminated,
     UnsupportedInstruction,
     InvalidInstruction,
     ArchitectureMismatch
@@ -19,7 +21,7 @@ enum class LiftError {
 
 using IRLiftResult = std::expected<
     void,
-    LiftError
+    IRLiftError
 >;
 
 class IRLifter {
@@ -31,7 +33,7 @@ public:
         const Instruction&   instruction,
         const std::uint64_t& guestInstructionPC,
         IRBlockBuilder&      builder
-    ) const = 0;
+    ) = 0;
 };
 
 }

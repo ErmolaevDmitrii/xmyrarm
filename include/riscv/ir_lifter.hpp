@@ -1,0 +1,57 @@
+#ifndef RISCV_IR_LIFTER_HPP
+#define RISCV_IR_LIFTER_HPP
+
+#include "../ir/lifter/ir_lifter.hpp"
+#include "../ir/lifter/ir_block_builder.hpp"
+#include "../ir/ir_instruction.hpp"
+#include "instruction.hpp"
+
+namespace xmyrarm {
+namespace riscv {
+
+using ir::IRType;
+using ir::IRValue;
+using ir::IRImmediate;
+using ir::IROperand;
+using ir::ir_lifter::IRBlockBuilder;
+using ir::ir_lifter::IRLifter;
+using ir::ir_lifter::IRLiftResult;
+using ir::ir_lifter::IRLiftError;
+
+class RV32IIRLifter final : public IRLifter {
+public:
+    IRLiftResult lift(
+        const Instruction&   instruction,
+        const std::uint64_t& guestInstructionPC,
+        IRBlockBuilder&      builder
+    ) override;
+
+private:
+    IRLiftResult liftAdd(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftAddi(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IROperand ReadRegister(
+        const std::uint8_t& reg,
+        const IRType&       type,
+        IRBlockBuilder&     builder
+    );
+
+    void WriteRegister(
+        const std::uint8_t& reg,
+        const IRValue&      value,
+        IRBlockBuilder&     builder
+    );
+};
+
+}
+}
+
+
+#endif

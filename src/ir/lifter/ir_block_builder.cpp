@@ -104,6 +104,22 @@ IRBlockBuilder::emitShift(
 }
 
 IRValue
+IRBlockBuilder::emitCompare(
+    CompareOp op,
+    IRType    type,
+    IROperand lhs,
+    IROperand rhs
+) {
+    IRValue dst = createValue(type);
+
+    emit(std::make_unique<IRCompareInstruction>(
+        op, dst, lhs, rhs
+    ));
+
+    return dst;
+}
+
+IRValue
 IRBlockBuilder::emitLoad(
     LoadParameters params,
     IRType         type,
@@ -122,10 +138,10 @@ void
 IRBlockBuilder::emitStore(
     StoreParameters params,
     IROperand       address,
-    IRValue         destination
+    IROperand       value
 ) {
     emit(std::make_unique<IRStoreInstruction>(
-        params, destination, address
+        params, value, address
     ));
 
     return;

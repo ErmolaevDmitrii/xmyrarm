@@ -1,0 +1,230 @@
+#ifndef RISCV_IR_LIFTER_HPP
+#define RISCV_IR_LIFTER_HPP
+
+#include "../ir/lifter/ir_lifter.hpp"
+#include "../ir/lifter/ir_block_builder.hpp"
+#include "../ir/ir_instruction.hpp"
+#include "instruction.hpp"
+
+namespace xmyrarm {
+namespace riscv {
+
+using ir::IRType;
+using ir::IRValue;
+using ir::IRImmediate;
+using ir::IROperand;
+using ir::ir_lifter::IRBlockBuilder;
+using ir::ir_lifter::IRLifter;
+using ir::ir_lifter::IRLiftResult;
+using ir::ir_lifter::IRLiftError;
+
+class RV32IIRLifter final : public IRLifter {
+public:
+    IRLiftResult lift(
+        const Instruction&   instruction,
+        const std::uint64_t& guestInstructionPC,
+        IRBlockBuilder&      builder
+    ) override;
+
+private:
+    IRLiftResult liftAdd(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftAddi(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSub(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftAnd(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftOr(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftXor(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSll(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrl(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSra(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlli(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrli(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrai(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftAndi(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftOri(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftXori(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlt(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSltu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlti(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSltiu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftLb(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftLh(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftLw(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftLbu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftLhu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSb(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSh(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSw(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBeq(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBne(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBlt(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBge(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBltu(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBgeu(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftJal(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftJalr(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IROperand ReadRegister(
+        const std::uint8_t& reg,
+        const IRType&       type,
+        IRBlockBuilder&     builder
+    );
+
+    void WriteRegister(
+        const std::uint8_t& reg,
+        const IRValue&      value,
+        IRBlockBuilder&     builder
+    );
+};
+
+}
+}
+
+
+#endif

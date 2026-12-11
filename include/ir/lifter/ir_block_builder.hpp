@@ -62,6 +62,13 @@ public:
         IROperand       rhs
     );
 
+    IRValue emitCompare(
+        CompareOp op,
+        IRType    type,
+        IROperand lhs,
+        IROperand rhs
+    );
+
     IRValue emitLoad(
         LoadParameters params,
         IRType         type,
@@ -71,7 +78,7 @@ public:
     void emitStore(
         StoreParameters params,
         IROperand       address,
-        IRValue         destination
+        IROperand       value
     );
 
     void emitBranch(

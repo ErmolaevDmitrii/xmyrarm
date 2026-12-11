@@ -42,6 +42,7 @@ enum class IRKind : uint8_t {
     Arithmetic,
     Logic,
     Shift,
+    Compare,
     Branch,
     Jump,
     Load,

@@ -7,6 +7,7 @@
 #include "instruction/arithmetic.hpp"
 #include "instruction/logic.hpp"
 #include "instruction/shift.hpp"
+#include "instruction/compare.hpp"
 #include "instruction/branch.hpp"
 #include "instruction/jump.hpp"
 #include "instruction/load.hpp"

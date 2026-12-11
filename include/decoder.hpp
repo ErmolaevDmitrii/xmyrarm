@@ -18,7 +18,7 @@ enum class DecodeError {
 using DecodeResult = std::expected<
     std::unique_ptr<Instruction>,
     DecodeError
->; 
+>;
 
 class Decoder {
 public:

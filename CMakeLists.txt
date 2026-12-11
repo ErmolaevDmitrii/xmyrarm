@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(xmyrarm
     src/main.cpp
     src/riscv/decoder.cpp
+    src/riscv/ir_lifter.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp
     src/jitCode.S
@@ -17,7 +18,7 @@ add_executable(xmyrarm
 target_include_directories(xmyrarm PRIVATE include)
 
 target_compile_options(xmyrarm PRIVATE
-    -Wall 
-    -Wextra 
+    -Wall
+    -Wextra
 #    -Wpedantics
 )

@@ -73,13 +73,15 @@ RV32IIRLifter::lift(
             return liftAndi(*rvInstr, builder);
         // Memory loads (I-type)
         case InstructionOpcode::LB:
+            return liftLb(*rvInstr, builder);
         case InstructionOpcode::LH:
+            return liftLh(*rvInstr, builder);
         case InstructionOpcode::LW:
+            return liftLw(*rvInstr, builder);
         case InstructionOpcode::LBU:
+            return liftLbu(*rvInstr, builder);
         case InstructionOpcode::LHU:
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftLhu(*rvInstr, builder);
         // Memory stores (S-type)
         case InstructionOpcode::SB:
         case InstructionOpcode::SH:
@@ -1240,6 +1242,326 @@ RV32IIRLifter::liftSltiu(
         IRType::U32,
         lhs,
         rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLb(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LoadExtension;
+    using ir::LoadParameters;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand base_addr = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand offset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IROperand address = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        base_addr,
+        offset
+    );
+
+    LoadParameters params = {
+        .accessType = IRType::U8,
+        .extension  = LoadExtension::SIGN
+    };
+
+    IRValue dst = builder.emitLoad(
+        params,
+        IRType::I32,
+        address
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLh(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LoadExtension;
+    using ir::LoadParameters;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand base_addr = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand offset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IROperand address = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        base_addr,
+        offset
+    );
+
+    LoadParameters params = {
+        .accessType = IRType::U16,
+        .extension  = LoadExtension::SIGN
+    };
+
+    IRValue dst = builder.emitLoad(
+        params,
+        IRType::I32,
+        address
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLw(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LoadExtension;
+    using ir::LoadParameters;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand base_addr = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand offset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IROperand address = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        base_addr,
+        offset
+    );
+
+    LoadParameters params = {
+        .accessType = IRType::U32,
+        .extension  = LoadExtension::NONE
+    };
+
+    IRValue dst = builder.emitLoad(
+        params,
+        IRType::U32,
+        address
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLbu(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LoadExtension;
+    using ir::LoadParameters;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand base_addr = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand offset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IROperand address = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        base_addr,
+        offset
+    );
+
+    LoadParameters params = {
+        .accessType = IRType::U8,
+        .extension  = LoadExtension::ZERO
+    };
+
+    IRValue dst = builder.emitLoad(
+        params,
+        IRType::U32,
+        address
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLhu(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LoadExtension;
+    using ir::LoadParameters;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand base_addr = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand offset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IROperand address = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        base_addr,
+        offset
+    );
+
+    LoadParameters params = {
+        .accessType = IRType::U16,
+        .extension  = LoadExtension::ZERO
+    };
+
+    IRValue dst = builder.emitLoad(
+        params,
+        IRType::U32,
+        address
     );
 
     WriteRegister(

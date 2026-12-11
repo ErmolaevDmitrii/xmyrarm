@@ -147,6 +147,21 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftSb(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSh(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSw(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
     IROperand ReadRegister(
         const std::uint8_t& reg,
         const IRType&       type,

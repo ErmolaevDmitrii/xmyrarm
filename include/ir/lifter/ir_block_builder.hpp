@@ -78,7 +78,7 @@ public:
     void emitStore(
         StoreParameters params,
         IROperand       address,
-        IRValue         destination
+        IROperand       value
     );
 
     void emitBranch(

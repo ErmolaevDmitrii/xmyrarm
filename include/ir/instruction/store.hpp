@@ -25,12 +25,12 @@ class IRStoreInstruction final : public IRInstruction {
 public:
     IRStoreInstruction(
         StoreParameters params,
-        IRValue         dst,
+        IROperand       value,
         IROperand       addr
     )
         : IRInstruction (IRKind::Store),
           parameters_   (params),
-          operands_     {dst, addr}
+          operands_     {value, addr}
     {}
 
     const StoreParameters&

@@ -138,10 +138,10 @@ void
 IRBlockBuilder::emitStore(
     StoreParameters params,
     IROperand       address,
-    IRValue         destination
+    IROperand       value
 ) {
     emit(std::make_unique<IRStoreInstruction>(
-        params, destination, address
+        params, value, address
     ));
 
     return;

@@ -679,7 +679,7 @@ RV32IIRLifter::liftSra(
 
     ShiftParameters params = {
         .direction = ShiftDirection::RIGHT,
-        .type      = ShiftType::LOGICAL
+        .type      = ShiftType::ARITHMETIC
     };
 
     IRValue dst = builder.emitShift(
@@ -745,7 +745,7 @@ RV32IIRLifter::liftSlli(
 
     ShiftParameters params = {
         .direction = ShiftDirection::LEFT,
-        .type      = ShiftType::ARITHMETIC
+        .type      = ShiftType::LOGICAL
     };
 
     IRValue dst = builder.emitShift(

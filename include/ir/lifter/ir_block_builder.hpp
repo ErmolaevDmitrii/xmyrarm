@@ -62,6 +62,13 @@ public:
         IROperand       rhs
     );
 
+    IRValue emitCompare(
+        CompareOp op,
+        IRType    type,
+        IROperand lhs,
+        IROperand rhs
+    );
+
     IRValue emitLoad(
         LoadParameters params,
         IRType         type,

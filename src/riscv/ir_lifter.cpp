@@ -39,10 +39,9 @@ RV32IIRLifter::lift(
         case InstructionOpcode::SLL:
             return liftSll(*rvInstr, builder);
         case InstructionOpcode::SLT:
+            return liftSlt(*rvInstr, builder);
         case InstructionOpcode::SLTU:
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftSltu(*rvInstr, builder);
         case InstructionOpcode::XOR:
             return liftXor(*rvInstr, builder);
         case InstructionOpcode::SRL:
@@ -59,20 +58,19 @@ RV32IIRLifter::lift(
         case InstructionOpcode::SLLI:
             return liftSlli(*rvInstr, builder);
         case InstructionOpcode::SLTI:
+            return liftSlti(*rvInstr, builder);
         case InstructionOpcode::SLTIU:
+            return liftSltiu(*rvInstr, builder);
         case InstructionOpcode::XORI:
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftXori(*rvInstr, builder);
         case InstructionOpcode::SRLI:
             return liftSrli(*rvInstr, builder);
         case InstructionOpcode::SRAI:
             return liftSrai(*rvInstr, builder);
         case InstructionOpcode::ORI:
+            return liftOri(*rvInstr, builder);
         case InstructionOpcode::ANDI:
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftAndi(*rvInstr, builder);
         // Memory loads (I-type)
         case InstructionOpcode::LB:
         case InstructionOpcode::LH:
@@ -881,6 +879,365 @@ RV32IIRLifter::liftSrai(
     IRValue dst = builder.emitShift(
         params,
         IRType::I32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftAndi(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::LogicOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t  reg1    = *instruction.operands.rs1;
+    Immediate     imm     = *instruction.operands.imm;
+    std::uint8_t  reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue dst = builder.emitLogic(
+        LogicOp::AND,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftOri(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::LogicOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t  reg1    = *instruction.operands.rs1;
+    Immediate     imm     = *instruction.operands.imm;
+    std::uint8_t  reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue dst = builder.emitLogic(
+        LogicOp::OR,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftXori(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::LogicOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t  reg1    = *instruction.operands.rs1;
+    Immediate     imm     = *instruction.operands.imm;
+    std::uint8_t  reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue dst = builder.emitLogic(
+        LogicOp::XOR,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftSlt(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::CompareOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    std::uint8_t reg2    = *instruction.operands.rs2;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg2 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::I32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::I32,
+        builder
+    );
+
+    IRValue dst = builder.emitCompare(
+        CompareOp::LESS,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftSltu(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::CompareOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    std::uint8_t reg2    = *instruction.operands.rs2;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg2 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::U32,
+        builder
+    );
+
+    IRValue dst = builder.emitCompare(
+        CompareOp::LESS,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftSlti(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::CompareOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::I32,
+        builder
+    );
+    IROperand rhs = builder.createImmediate(
+        IRType::I32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue dst = builder.emitCompare(
+        CompareOp::LESS,
+        IRType::U32,
+        lhs,
+        rhs
+    );
+
+    WriteRegister(
+        reg_dst,
+        dst,
+        builder
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftSltiu(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    using ir::CompareOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1    = *instruction.operands.rs1;
+    Immediate    imm     = *instruction.operands.imm;
+    std::uint8_t reg_dst = *instruction.operands.rd;
+
+    if (reg1 > 31 || reg_dst > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue dst = builder.emitCompare(
+        CompareOp::LESS,
+        IRType::U32,
         lhs,
         rhs
     );

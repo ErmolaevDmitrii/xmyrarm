@@ -87,6 +87,40 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftAndi(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftOri(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftXori(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlt(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSltu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlti(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSltiu(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
 
     IROperand ReadRegister(
         const std::uint8_t& reg,

@@ -37,6 +37,57 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftSub(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftAnd(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftOr(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftXor(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSll(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrl(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSra(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSlli(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrli(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftSrai(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+
     IROperand ReadRegister(
         const std::uint8_t& reg,
         const IRType&       type,

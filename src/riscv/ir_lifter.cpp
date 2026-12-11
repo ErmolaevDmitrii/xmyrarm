@@ -91,14 +91,17 @@ RV32IIRLifter::lift(
             return liftSw(*rvInstr, builder);
         // Conditional branches (B-type)
         case InstructionOpcode::BEQ:
+            return liftBeq(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::BNE:
+            return liftBne(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::BLT:
+            return liftBlt(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::BGE:
+            return liftBge(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::BLTU:
+            return liftBltu(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::BGEU:
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftBgeu(*rvInstr, guestInstructionPC, builder);
         // Upper immediate operations (U-type)
         case InstructionOpcode::LUI:
         case InstructionOpcode::AUIPC:
@@ -107,10 +110,9 @@ RV32IIRLifter::lift(
             );
         // Unconditional jumps
         case InstructionOpcode::JAL:     // J-type
+            return liftJal(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::JALR:    // I-type
-            return std::unexpected(
-                IRLiftError::InstructionNotImplemented
-            );
+            return liftJalr(*rvInstr, guestInstructionPC, builder);
         // Memory ordering (I-type)
         case InstructionOpcode::FENCE:
             return std::unexpected(
@@ -1760,6 +1762,530 @@ RV32IIRLifter::liftSw(
         params,
         address,
         value
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBeq(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::U32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::EQUAL,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBne(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::U32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::NOTEQUAL,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBlt(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::I32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::I32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::LESS,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBge(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::I32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::I32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::GREATEREQUAL,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBltu(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::U32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::LESS,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftBgeu(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::BranchParameters;
+    using ir::BranchConditionFunction;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rs2 == std::nullopt ||
+        instruction.operands.imm == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t reg1 = *instruction.operands.rs1;
+    std::uint8_t reg2 = *instruction.operands.rs2;
+    Immediate    imm  = *instruction.operands.imm;
+
+    if (reg1 > 31 || reg2 > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand lhs = ReadRegister(
+        reg1,
+        IRType::U32,
+        builder
+    );
+    IROperand rhs = ReadRegister(
+        reg2,
+        IRType::U32,
+        builder
+    );
+
+    IROperand takenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    IROperand notTakenTarget = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    BranchParameters params = {
+        .condition      = BranchConditionFunction::GREATEREQUAL,
+        .takenTarget    = takenTarget,
+        .notTakenTarget = notTakenTarget,
+    };
+
+    builder.emitBranch(
+        params,
+        lhs,
+        rhs
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftJal(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+
+    if (instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    Immediate    imm = *instruction.operands.imm;
+    std::uint8_t rd  = *instruction.operands.rd;
+
+    if (rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand zero = builder.createImmediate(
+        IRType::U32,
+        0
+    );
+
+    IROperand linkValue = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    IRValue link = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        zero,
+        linkValue
+    );
+
+    WriteRegister(
+        rd,
+        link,
+        builder
+    );
+
+    IRImmediate jumpAddr = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
+    );
+
+    builder.emitJump(
+        jumpAddr
+    );
+
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftJalr(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    using ir::ArithmeticOp;
+    using ir::LogicOp;
+
+    if (instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint8_t rs1 = *instruction.operands.rs1;
+    Immediate    imm = *instruction.operands.imm;
+    std::uint8_t rd  = *instruction.operands.rd;
+
+    if (rs1 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    IROperand src = ReadRegister(
+        rs1,
+        IRType::U32,
+        builder
+    );
+
+    IRImmediate jumpOffset = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(imm.i32)
+    );
+
+    IRValue jumpAddrNotMasked = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        src,
+        jumpOffset
+    );
+
+    IRImmediate jumpMask = builder.createImmediate(
+        IRType::U32,
+        0xFFFFFFFE
+    );
+
+    IRValue jumpAddr = builder.emitLogic(
+        LogicOp::AND,
+        IRType::U32,
+        jumpAddrNotMasked,
+        jumpMask
+    );
+
+    IROperand zero = builder.createImmediate(
+        IRType::U32,
+        0
+    );
+
+    IROperand linkValue = builder.createImmediate(
+        IRType::U32,
+        static_cast<std::uint32_t>(guestInstructionPC + 4)
+    );
+
+    IRValue link = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        zero,
+        linkValue
+    );
+
+    WriteRegister(
+        rd,
+        link,
+        builder
+    );
+
+    builder.emitJump(
+        jumpAddr
     );
 
     return {};

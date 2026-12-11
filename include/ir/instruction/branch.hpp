@@ -10,7 +10,7 @@
 namespace xmyrarm {
 namespace ir {
 
-enum class ConditionFunction {
+enum class BranchConditionFunction {
     EQUAL,
     NOTEQUAL,
     LESS,
@@ -20,9 +20,9 @@ enum class ConditionFunction {
 };
 
 struct BranchParameters {
-    ConditionFunction condition;
-    IRType            operandsType;
-    IROperand         target;
+    BranchConditionFunction condition;
+    IROperand               takenTarget;
+    IROperand               notTakenTarget;
 };
 
 class IRBranchInstruction final : public IRInstruction {
@@ -34,7 +34,7 @@ public:
     )
         : IRInstruction (IRKind::Branch),
           parameters_   (params),
-          operands_     {lhs, rhs, params.target}
+          operands_     {lhs, rhs, params.takenTarget, params.notTakenTarget}
     {}
 
     const BranchParameters&
@@ -54,7 +54,7 @@ public:
 
 private:
     BranchParameters parameters_;
-    std::array<IROperand, 3> operands_;
+    std::array<IROperand, 4> operands_;
 };
 
 }

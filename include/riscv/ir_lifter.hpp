@@ -162,6 +162,54 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftBeq(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBne(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBlt(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBge(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBltu(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftBgeu(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftJal(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftJalr(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
     IROperand ReadRegister(
         const std::uint8_t& reg,
         const IRType&       type,

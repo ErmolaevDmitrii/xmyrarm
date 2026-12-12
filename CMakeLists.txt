@@ -10,6 +10,7 @@ add_executable(xmyrarm
     src/main.cpp
     src/riscv/decoder.cpp
     src/riscv/ir_lifter.cpp
+    src/macos/memory_allocator.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp
     src/jitCode.S

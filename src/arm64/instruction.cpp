@@ -1,0 +1,270 @@
+#include "arm64/instruction.hpp"
+
+namespace xmyrarm {
+namespace arm64 {
+
+using L = OperandLayout;
+
+[[nodiscard]]
+static constexpr ValidationResult fail(ValidationError error) noexcept {
+    return std::unexpected(error);
+}
+
+template<typename... Registers>
+[[nodiscard]]
+constexpr bool haveSameWidth(
+    const RegisterOperand& first, const Registers&... rest
+) noexcept {
+    return ((first.width == rest.width) && ...);
+}
+
+template<typename... Registers>
+[[nodiscard]]
+constexpr bool excludeRegisterType(
+    RegisterType type, const Registers&... regs
+) noexcept {
+    return ((regs.reg.type != type) && ...);
+}
+
+[[nodiscard]]
+constexpr bool isArithmeticImmediate(std::uint64_t value) {
+    return value <= 0xFFF ||
+        ((value & 0xFFF) == 0 && (value >> 12) <= 0xFFF);
+}
+
+[[nodiscard]]
+constexpr unsigned registerBits(RegisterWidth width) noexcept {
+    return static_cast<unsigned>(width);
+}
+
+[[nodiscard]]
+constexpr bool isShiftAmountValid(
+    RegisterWidth width,
+    std::uint64_t amount
+) noexcept {
+    return (width == RegisterWidth::W || width == RegisterWidth::X) &&
+            amount < registerBits(width);
+}
+
+
+
+ValidationResult
+ARM64Instruction::validateInstruction(void) const noexcept {
+    if (!isValidOpcode()) {
+        return fail(ValidationError::UnsupportedOpcode);
+    }
+
+    if(!isLayoutSupported(opcode_, layout_)) {
+        return fail(ValidationError::InvalidOperandLayout);
+    }
+
+    for (Operand i : operands_) {
+        if (!isValidOperand(i)) {
+            return fail(ValidationError::UnsupportedOperand);
+        }
+    }
+
+    return validateOperands();
+}
+
+[[nodiscard]]
+bool
+ARM64Instruction::isValidOpcode(void) const noexcept {
+    return !getSupportedLayouts(opcode_).empty();
+}
+
+[[nodiscard]]
+ValidationResult
+ARM64Instruction::validateOperands(void) const noexcept {
+    using O = InstructionOpcode;
+
+    switch(opcode_) {
+        case O::ADD:
+        case O::SUB:
+            return validateArithmetics();
+        case O::AND:
+        case O::ORR:
+        case O::EOR:
+            return validateLogical();
+        case O::LSL:
+        case O::LSR:
+        case O::ASR:
+            return validateShift();
+        case O::MOV:
+            return validateMove();
+        case O::MOVZ:
+        case O::MOVK:
+        case O::MOVN:
+            return validateMoveWide();
+        case O::CMP:
+        case O::CMN:
+            return validateCompare();
+        case O::CSET:
+            return validateConditionalSet();
+        case O::LDR:
+        case O::LDRB:
+        case O::LDRH:
+        case O::LDRSB:
+        case O::LDRSH:
+        case O::STR:
+        case O::STRB:
+        case O::STRH:
+            return validateMemory();
+        case O::B:
+        case O::B_COND:
+        case O::BR:
+            return validateDirectBranch();
+        case O::BL:
+        case O::BLR:
+        case O::RET:
+            return validateIndirectBranch();
+        case O::NOP:
+            return {};
+        case O::DMB:
+            return validateBarrier();
+        default:
+            return std::unexpected(
+                ValidationError::UnsupportedOpcode
+            );
+    }
+}
+
+[[nodiscard]]
+ValidationResult validateRegisterPair(
+    const RegisterOperand& rn,
+    const RegisterOperand& rm
+) noexcept {
+    if (!haveSameWidth(rn, rm)) {
+        return fail(ValidationError::RegisterWidthMismatch);
+    }
+    if(!excludeRegisterType(RegisterType::SP, rn, rm)) {
+        return fail(ValidationError::InvalidRegister);
+    }
+    return {};
+}
+
+[[nodiscard]]
+ValidationResult validateShiftedSource(
+    const RegisterOperand&        rn,
+    const ShiftedRegisterOperand& rm,
+    bool                          allowROR
+) noexcept {
+    if (auto result = validateRegisterPair(rn, rm.reg); !result) return result;
+    switch (rm.shiftType) {
+        case ShiftedRegisterType::LSL:
+        case ShiftedRegisterType::LSR:
+        case ShiftedRegisterType::ASR:
+            break;
+        case ShiftedRegisterType::ROR:
+            if (!allowROR) {
+                return fail(ValidationError::InvalidShiftType);
+            }
+            break;
+        default:
+         return fail(ValidationError::InvalidShiftType);
+    }
+
+    if (!isShiftAmountValid(rn.width, rm.shamt)) {
+        return fail(ValidationError::InvalidShiftAmount);
+    }
+    return {};
+}
+
+[[nodiscard]]
+ValidationResult
+validateArithmeticExtendedSource (
+    const RegisterOperand&         rn,
+    const ExtendedRegisterOperand& rm
+) noexcept {
+    if (rn.reg.type     == RegisterType::ZR ||
+        rm.reg.reg.type == RegisterType::SP) {
+        return fail(ValidationError::InvalidRegister);
+    }
+
+    if (rm.shamt > 4) {
+        return fail(ValidationError::InvalidShiftAmount);
+    }
+
+    RegisterWidth expectedWidth = RegisterWidth::W;
+    switch (rm.extendType) {
+        case ExtendedRegisterType::UXTB:
+        case ExtendedRegisterType::UXTH:
+        case ExtendedRegisterType::UXTW:
+        case ExtendedRegisterType::SXTB:
+        case ExtendedRegisterType::SXTH:
+        case ExtendedRegisterType::SXTW:
+            break;
+        case ExtendedRegisterType::UXTX:
+        case ExtendedRegisterType::SXTX:
+            // In 32-bit ADD/SUB all Rm operands use W registers.
+            expectedWidth = rn.width;
+            break;
+        default:
+            return fail(ValidationError::InvalidExtension);
+    }
+    if (rm.reg.width != expectedWidth) {
+        return fail(ValidationError::RegisterWidthMismatch);
+    }
+    return {};
+}
+
+[[nodiscard]]
+ValidationResult
+validateArithmeticSources(
+    const RegisterOperand& rn,
+    const Operand&         source
+) noexcept {
+    return std::visit([&](const auto& src) -> ValidationResult {
+        using T = std::decay_t<decltype(src)>;
+
+        if constexpr (std::is_same_v<T, RegisterOperand>) {
+            return validateRegisterPair(rn, src);
+        } else if constexpr (std::is_same_v<T, ImmediateOperand>) {
+            if (rn.reg.type == RegisterType::ZR) {
+                return fail(ValidationError::InvalidRegister);
+            }
+            if(!isArithmeticImmediate(src.value))
+                return fail(ValidationError::InvalidImmediate);
+            return {};
+        } else if constexpr (std::is_same_v<T, ShiftedRegisterOperand>) {
+            return validateShiftedSource(rn, src, false);
+        } else if constexpr (std::is_same_v<T, ExtendedRegisterOperand>) {
+            return validateArithmeticExtendedSource(rn, src);
+        } else {
+            return fail(ValidationError::InvalidOperandLayout);
+        }
+    }, source);
+}
+
+[[nodiscard]]
+ValidationResult
+ARM64Instruction::validateArithmetics(void) const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+    const auto& rn = std::get<RegisterOperand>(operands_[1]);
+
+    if (!haveSameWidth(rd, rn)) {
+        return fail(ValidationError::RegisterWidthMismatch);
+    }
+
+    switch(layout_) {
+        case OperandLayout::REG_REG_REG:
+        case OperandLayout::REG_REG_SHIFTED_REG:
+            if (rd.reg.type == RegisterType::SP) {
+                return fail(ValidationError::InvalidRegister);
+            }
+            break;
+        case OperandLayout::REG_REG_IMM:
+        case OperandLayout::REG_REG_EXTENDED_REG:
+            if (rd.reg.type == RegisterType::ZR) {
+                return fail(ValidationError::InvalidRegister);
+            }
+            break;
+        default:
+            return fail(ValidationError::InvalidOperandLayout);
+    }
+
+    return validateArithmeticSources(rn, operands_[2]);
+}
+
+}
+}

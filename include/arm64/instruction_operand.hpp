@@ -106,12 +106,39 @@ struct ImmediateOperand {
     bool isValid(void) const noexcept;
 };
 
+enum class ConditionCode : std::uint8_t {
+    EQ = 0x0, // Equal
+    NE = 0x1, // Not equal
+    CS = 0x2, // Carry set (unsigned greater than or equal)
+    CC = 0x3, // Carry clear (unsigned less than)
+    MI = 0x4, // Negative
+    PL = 0x5, // Nonnegative
+    VS = 0x6, // Signed overflow
+    VC = 0x7, // No signed overflow
+    HI = 0x8, // Unsigned greater than
+    LS = 0x9, // Unsigned less than or equal
+    GE = 0xA, // Signed greater than or equal
+    LT = 0xB, // Signed less than
+    GT = 0xC, // Signed greater than
+    LE = 0xD, // Signed less than or equal
+    AL = 0xE, // Always
+    NV = 0xF  // Alternate unconditional encoding in A64
+};
+
+struct ConditionOperand {
+    ConditionCode code;
+
+    [[nodiscard]]
+    bool isValid() const noexcept;
+};
+
 using Operand = std::variant<
     RegisterOperand,
     ImmediateOperand,
     ShiftedRegisterOperand,
     ExtendedRegisterOperand,
-    MemoryOperand
+    MemoryOperand,
+    ConditionOperand
 >;
 
 [[nodiscard]]

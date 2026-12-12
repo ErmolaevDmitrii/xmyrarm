@@ -113,6 +113,10 @@ ImmediateOperand::isValid(void) const noexcept {
     return true;
 }
 
+bool ConditionOperand::isValid() const noexcept {
+    return static_cast<std::uint8_t>(code) <= static_cast<std::uint8_t>(ConditionCode::NV);
+}
+
 bool isValidOperand(const Operand& operand) noexcept {
     if (operand.valueless_by_exception()) {
         return false;

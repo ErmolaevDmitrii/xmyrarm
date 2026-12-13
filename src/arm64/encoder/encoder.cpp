@@ -45,10 +45,11 @@ ARM64Encoder::encode(
             return encodeShift(*armInstr);
         // Data movement
         case InstructionOpcode::MOV:
+            return encodeMove(*armInstr);
         case InstructionOpcode::MOVZ:
         case InstructionOpcode::MOVK:
         case InstructionOpcode::MOVN:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeMoveWide(*armInstr);
         // Comparison
         case InstructionOpcode::CMP:
         case InstructionOpcode::CMN:
@@ -201,7 +202,7 @@ ARM64Encoder::encodeLogical(
     const auto& rd = std::get<RegisterOperand>(operands[0]);
     const auto& rn = std::get<RegisterOperand>(operands[1]);
 
-    const bool sf = rd.width == RegisterWidth::X;
+    const bool sf = (rd.width == RegisterWidth::X);
 
     const auto rdEncoded = rd.reg.id;
     const auto rnEncoded = rn.reg.id;
@@ -293,6 +294,7 @@ ARM64Encoder::encodeLogical(
         default:
             return fail(EncodeError::InvalidOperandLayout);
     }
+    std::unreachable();
 }
 
 EncodeResult
@@ -397,6 +399,170 @@ ARM64Encoder::encodeShift(
         default:
             return fail(EncodeError::InvalidOperandLayout);
     }
+    std::unreachable();
+}
+
+EncodeResult
+ARM64Encoder::encodeMoveWide(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd  = std::get<RegisterOperand>(operands[0]);
+    const auto& imm = std::get<ImmediateOperand>(operands[1]);
+
+    const bool sf = (rd.width == RegisterWidth::X);
+
+    const auto rdEncoded = rd.reg.id;
+
+    std::uint8_t ops {};
+
+    switch (opcode) {
+        case InstructionOpcode::MOVN:
+            ops = 0b00;
+            break;
+        case InstructionOpcode::MOVZ:
+            ops = 0b10;
+            break;
+        case InstructionOpcode::MOVK:
+            ops = 0b11;
+            break;
+        default:
+            return fail(EncodeError::UnsupportedOpcode);
+    }
+
+    std::uint8_t hw {};
+
+    switch (layout) {
+        case OperandLayout::REG_IMM:
+            hw = 0;
+            break;
+
+        case OperandLayout::REG_IMM_IMM: {
+            const auto& shift =
+                std::get<ImmediateOperand>(operands[2]);
+
+            hw = static_cast<std::uint8_t>(
+                shift.value / 16
+            );
+            break;
+        }
+
+        default:
+            return fail(EncodeError::InvalidOperandLayout);
+    }
+
+    return wordToBytes(
+        MoveWideImmediateLayout {
+            .sf    = sf,
+            .ops   = ops,
+            .hw    = hw,
+            .imm16 = static_cast<std::uint16_t>(imm.value),
+            .rd    = rdEncoded
+        }.encode()
+    );
+}
+
+EncodeResult
+ARM64Encoder::encodeMove(
+    const ARM64Instruction& instruction
+) const {
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+
+    const bool sf = (rd.width == RegisterWidth::X);
+
+    const auto rdEncoded = rd.reg.id;
+
+    switch (layout) {
+        case OperandLayout::REG_REG: {
+            const auto& rn =
+                std::get<RegisterOperand>(operands[1]);
+
+            const auto rnEncoded = rn.reg.id;
+
+            if (rd.reg.type == RegisterType::SP ||
+                rn.reg.type == RegisterType::SP) {
+                return wordToBytes(
+                    AddSubImmediateLayout {
+                        .sf    = sf,
+                        .s     = false,
+                        .op    = false,
+                        .sh    = false,
+                        .imm12 = 0,
+                        .rn    = rnEncoded,
+                        .rd    = rdEncoded
+                    }.encode()
+                );
+            }
+
+            return wordToBytes(
+                LogicalShiftedRegisterLayout {
+                    .sf    = sf,
+                    .ops   = 0b01,
+                    .shift = 0,
+                    .n     = false,
+                    .rm    = rnEncoded,
+                    .imm6  = 0,
+                    .rn    = 31,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_IMM: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[1]);
+
+            const std::uint64_t value = imm.value;
+
+            if (rd.reg.type != RegisterType::SP) {
+                const auto encodedImm =
+                    encodeMoveWideImmediate(value, rd.width);
+
+                if (encodedImm) {
+                    return wordToBytes(
+                        MoveWideImmediateLayout {
+                            .sf    = sf,
+                            .ops   = encodedImm->ops,
+                            .hw    = encodedImm->hw,
+                            .imm16 = encodedImm->imm16,
+                            .rd    = rdEncoded
+                        }.encode()
+                    );
+                }
+            }
+
+            if (rd.reg.type != RegisterType::ZR) {
+                const auto encodedImm =
+                    encodeLogicalImmediate(value, rd.width);
+
+                if (encodedImm) {
+                    return wordToBytes(
+                        LogicalImmediateLayout {
+                            .sf   = sf,
+                            .ops  = 0b01,
+                            .n    = encodedImm->n,
+                            .immr = encodedImm->immr,
+                            .imms = encodedImm->imms,
+                            .rn   = 31,
+                            .rd   = rdEncoded
+                        }.encode()
+                    );
+                }
+            }
+
+            return fail(EncodeError::InvalidImmediate);
+        }
+
+        default:
+            return fail(EncodeError::InvalidOperandLayout);
+    }
+    std::unreachable();
 }
 
 }

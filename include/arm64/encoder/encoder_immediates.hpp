@@ -25,18 +25,7 @@ encodeLogicalImmediate(
     std::uint64_t value,
     RegisterWidth width
 ) noexcept {
-    unsigned bits = 0;
-
-    switch(width) {
-        case RegisterWidth::W:
-            bits = 32;
-            break;
-        case RegisterWidth::X:
-            bits = 64;
-            break;
-        default:
-            return std::nullopt;
-    }
+    unsigned bits = static_cast<unsigned>(width);
 
     if (bits != 32 && bits != 64) {
         return std::nullopt;
@@ -93,6 +82,70 @@ encodeLogicalImmediate(
                 .imms = static_cast<std::uint8_t>(
                     (~(size - 1u) << 1u | (ones - 1u))
                     & 0x3Fu
+                )
+            };
+        }
+    }
+
+    return std::nullopt;
+}
+
+struct MoveWideImmediateEncoding {
+    std::uint8_t  ops   {};
+    std::uint8_t  hw    {};
+    std::uint16_t imm16 {};
+};
+
+using MoveWideImmediateEncodingResult =
+    std::optional<MoveWideImmediateEncoding>;
+
+[[nodiscard]]
+constexpr MoveWideImmediateEncodingResult
+encodeMoveWideImmediate(
+    std::uint64_t value,
+    RegisterWidth width
+) noexcept {
+    const unsigned bits = static_cast<unsigned>(width);
+
+    if (bits != 32 && bits != 64) {
+        return std::nullopt;
+    }
+
+    const std::uint64_t mask = bits == 64
+        ? ~std::uint64_t{0}
+        : std::uint64_t{0xFFFFFFFF};
+
+    if (value > mask) {
+        return std::nullopt;
+    }
+
+    // Try MOVZ.
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        const std::uint64_t field =
+            std::uint64_t{0xFFFF} << shift;
+
+        if ((value & ~field) == 0) {
+            return MoveWideImmediateEncoding {
+                .ops   = 0b10,
+                .hw    = static_cast<std::uint8_t>(shift / 16),
+                .imm16 = static_cast<std::uint16_t>(value >> shift)
+            };
+        }
+    }
+
+    // Try MOVN.
+    const std::uint64_t inverted = (~value) & mask;
+
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        const std::uint64_t field =
+            std::uint64_t{0xFFFF} << shift;
+
+        if ((inverted & ~field) == 0) {
+            return MoveWideImmediateEncoding {
+                .ops   = 0b00,
+                .hw    = static_cast<std::uint8_t>(shift / 16),
+                .imm16 = static_cast<std::uint16_t>(
+                    inverted >> shift
                 )
             };
         }

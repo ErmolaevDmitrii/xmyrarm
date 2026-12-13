@@ -28,6 +28,11 @@ private:
     ) const;
 
     [[nodiscard]]
+    EncodeResult encodeMoveWide(
+        const ARM64Instruction& instruction
+    ) const;
+
+    [[nodiscard]]
     EncodeResult encodeMove(
         const ARM64Instruction& instruction
     ) const;

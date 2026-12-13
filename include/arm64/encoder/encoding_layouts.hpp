@@ -482,7 +482,7 @@ struct MemoryRegisterOffsetLayout {
 
 struct LoadPCRelativeOffsetLayout {
     static constexpr std::uint32_t FixedBits =
-        0x18000000;
+        0x18000000u;
 
     using OPC   = EncodingField<30, 2 >;
     using IMM19 = EncodingField< 5, 19>;
@@ -498,6 +498,116 @@ struct LoadPCRelativeOffsetLayout {
             FixedBits            |
             OPC::encode(opc)     |
             IMM19::encode(imm19) |
+            RT::encode(rt);
+    }
+};
+
+struct UnconditionalBranchImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x14000000u;
+
+    using OP    = EncodingField<31, 1 >;
+    using IMM26 = EncodingField< 0, 26>;
+
+    std::uint8_t  op    {};
+    std::uint32_t imm26 {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            OP::encode(op)       |
+            IMM26::encode(imm26);
+    }
+};
+
+struct UnconditionalBranchRegisterLayout {
+    static constexpr std::uint32_t FixedBits =
+        0xD61F0000u;
+
+    using OPC = EncodingField<21, 4 >;
+    using RN  = EncodingField< 5, 5 >;
+
+    std::uint8_t opc {};
+    std::uint8_t rn  {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits        |
+            OPC::encode(opc) |
+            RN::encode(rn);
+    }
+};
+
+struct ConditionalBranchImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x54000000u;
+
+    using IMM19 = EncodingField< 5, 19>;
+    using COND  = EncodingField< 0, 4 >;
+
+    std::uint32_t imm19 {};
+    std::uint8_t  cond  {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            IMM19::encode(imm19) |
+            COND::encode(cond);
+    }
+};
+
+struct CompareAndBranchImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x34000000u;
+
+    using SF    = EncodingField<31, 1 >;
+    using OP    = EncodingField<24, 1 >;
+    using IMM19 = EncodingField< 5, 19>;
+    using RT    = EncodingField< 0, 5 >;
+
+    bool          sf    {};
+    bool          op    {};
+    std::uint32_t imm19 {};
+    std::uint8_t  rt    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            SF::encode(sf)       |
+            OP::encode(op)       |
+            IMM19::encode(imm19) |
+            RT::encode(rt);
+    }
+};
+
+struct TestBitAndBranchImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x36000000u;
+
+    using B5    = EncodingField<31, 1 >;
+    using OP    = EncodingField<24, 1 >;
+    using B40   = EncodingField<19, 5 >;
+    using IMM14 = EncodingField< 5, 14>;
+    using RT    = EncodingField< 0, 5 >;
+
+    bool          b5    {};
+    bool          op    {};
+    std::uint8_t  b40   {};
+    std::uint16_t imm14 {};
+    std::uint8_t  rt    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            B5::encode(b5)       |
+            OP::encode(op)       |
+            B40::encode(b40)     |
+            IMM14::encode(imm14) |
             RT::encode(rt);
     }
 };

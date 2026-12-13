@@ -297,6 +297,96 @@ struct ConditionalSetLayout {
     }
 };
 
+struct CmpCmnImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x3100001Fu;
+
+    using SF    = EncodingField<31, 1 >;
+    using OP    = EncodingField<30, 1 >;
+    using SH    = EncodingField<22, 1 >;
+    using IMM12 = EncodingField<10, 12>;
+    using RN    = EncodingField< 5, 5 >;
+
+    bool          sf    {};
+    bool          op    {};
+    bool          sh    {};
+    std::uint16_t imm12 {};
+    std::uint8_t  rn    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            SF::encode(sf)       |
+            OP::encode(op)       |
+            SH::encode(sh)       |
+            IMM12::encode(imm12) |
+            RN::encode(rn);
+    }
+};
+
+struct CmpCmnShiftedRegisterLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x2B00001Fu;
+
+    using SF    = EncodingField<31, 1 >;
+    using OP    = EncodingField<30, 1 >;
+    using SHIFT = EncodingField<22, 2 >;
+    using RM    = EncodingField<16, 5 >;
+    using IMM6  = EncodingField<10, 6 >;
+    using RN    = EncodingField< 5, 5 >;
+
+    bool          sf    {};
+    bool          op    {};
+    std::uint8_t  shift {};
+    std::uint8_t  rm    {};
+    std::uint8_t  imm6  {};
+    std::uint8_t  rn    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            SF::encode(sf)       |
+            OP::encode(op)       |
+            SHIFT::encode(shift) |
+            RM::encode(rm)       |
+            IMM6::encode(imm6)   |
+            RN::encode(rn);
+    }
+};
+
+struct CmpCmnExtendedRegisterLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x2B20001Fu;
+
+    using SF     = EncodingField<31, 1 >;
+    using OP     = EncodingField<30, 1 >;
+    using RM     = EncodingField<16, 5 >;
+    using OPTION = EncodingField<13, 3 >;
+    using IMM3   = EncodingField<10, 3 >;
+    using RN     = EncodingField< 5, 5 >;
+
+    bool          sf     {};
+    bool          op     {};
+    std::uint8_t  rm     {};
+    std::uint8_t  option {};
+    std::uint8_t  imm3   {};
+    std::uint8_t  rn     {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits              |
+            SF::encode(sf)         |
+            OP::encode(op)         |
+            RM::encode(rm)         |
+            OPTION::encode(option) |
+            IMM3::encode(imm3)     |
+            RN::encode(rn);
+    }
+};
+
 }
 }
 

@@ -69,7 +69,7 @@ private:
 
     [[nodiscard]]
     static const std::vector<std::uint8_t>
-    wordToBytes(EncodindWord word) {
+    wordToBytes(EncodingWord word) {
         return {
             static_cast<std::uint8_t>(word),
             static_cast<std::uint8_t>(word >> 8),

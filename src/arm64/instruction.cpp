@@ -483,5 +483,21 @@ ARM64Instruction::validateMoveWide(void) const noexcept {
     return {};
 }
 
+ValidationResult
+ARM64Instruction::validateConditionalSet(void) const noexcept {
+    const auto& rd   = std::get<RegisterOperand> (operands_[0]);
+    const auto& cond = std::get<ConditionOperand>(operands_[1]);
+
+    if (rd.reg.type == RegisterType::SP) {
+        return fail(ValidationError::InvalidRegister);
+    }
+
+    if (static_cast<unsigned>(cond.code) >= 14) {
+        return fail(ValidationError::InvalidCondition);
+    }
+
+    return {};
+}
+
 }
 }

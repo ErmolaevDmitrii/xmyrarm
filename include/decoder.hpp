@@ -1,4 +1,5 @@
-#pragma once
+#ifndef DECODER_HPP
+#define DECODER_HPP
 
 #include <span>
 #include <cstdint>
@@ -31,3 +32,5 @@ public:
 };
 
 }
+
+#endif

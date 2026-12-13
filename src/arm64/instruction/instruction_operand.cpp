@@ -1,4 +1,4 @@
-#include "arm64/instruction_operand.hpp"
+#include "arm64/instruction/instruction_operand.hpp"
 
 namespace xmyrarm {
 namespace arm64 {

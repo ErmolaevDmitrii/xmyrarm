@@ -185,6 +185,34 @@ struct LogicalShiftedRegisterLayout {
     }
 };
 
+struct MoveWideImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x12800000u;
+
+    using SF    = EncodingField<31, 1 >;
+    using OPC   = EncodingField<29, 2 >;
+    using HW    = EncodingField<21, 2 >;
+    using IMM16 = EncodingField< 5, 16>;
+    using RD    = EncodingField< 0, 5 >;
+
+    bool          sf    {};
+    std::uint8_t  ops   {};
+    std::uint8_t  hw    {};
+    std::uint16_t imm16 {};
+    std::uint8_t  rd    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            SF::encode(sf)       |
+            OPC::encode(ops)     |
+            HW::encode(hw)       |
+            IMM16::encode(imm16) |
+            RD::encode(rd);
+    }
+};
+
 }
 }
 

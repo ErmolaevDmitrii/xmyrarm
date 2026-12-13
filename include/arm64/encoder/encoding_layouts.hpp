@@ -387,6 +387,121 @@ struct CmpCmnExtendedRegisterLayout {
     }
 };
 
+struct MemoryUnsignedImmediateOffsetLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x39000000u;
+
+    using SIZE   = EncodingField<30, 2 >;
+    using OPC    = EncodingField<22, 2 >;
+    using IMM12  = EncodingField<10, 12>;
+    using RN     = EncodingField< 5, 5 >;
+    using RT     = EncodingField< 0, 5 >;
+
+    std::uint8_t  size   {};
+    std::uint8_t  opc    {};
+    std::uint16_t imm12  {};
+    std::uint8_t  rn     {};
+    std::uint8_t  rt     {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            SIZE::encode(size)   |
+            OPC::encode(opc)     |
+            IMM12::encode(imm12) |
+            RN::encode(rn)       |
+            RT::encode(rt);
+    }
+};
+
+struct MemorySignedImmediateOffsetLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x38000000u;
+
+    using SIZE = EncodingField<30, 2 >;
+    using OPC  = EncodingField<22, 2 >;
+    using IMM9 = EncodingField<12, 9 >;
+    using MODE = EncodingField<10, 2 >;
+    using RN   = EncodingField< 5, 5 >;
+    using RT   = EncodingField< 0, 5 >;
+
+    std::uint8_t  size {};
+    std::uint8_t  opc  {};
+    std::uint16_t imm9 {};
+    std::uint8_t  mode {};
+    std::uint8_t  rn   {};
+    std::uint8_t  rt   {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits          |
+            SIZE::encode(size) |
+            OPC::encode(opc)   |
+            IMM9::encode(imm9) |
+            MODE::encode(mode) |
+            RN::encode(rn)     |
+            RT::encode(rt);
+    }
+};
+
+struct MemoryRegisterOffsetLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x38200800u;
+
+    using SIZE   = EncodingField<30, 2 >;
+    using OPC    = EncodingField<22, 2 >;
+    using RM     = EncodingField<16, 5 >;
+    using OPTION = EncodingField<13, 3 >;
+    using S      = EncodingField<12, 1 >;
+    using RN     = EncodingField< 5, 5 >;
+    using RT     = EncodingField< 0, 5 >;
+
+    std::uint8_t  size   {};
+    std::uint8_t  opc    {};
+    std::uint8_t  rm     {};
+    std::uint8_t  option {};
+    std::uint8_t  s      {};
+    std::uint8_t  rn     {};
+    std::uint8_t  rt     {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits              |
+            SIZE::encode(size)     |
+            OPC::encode(opc)       |
+            RM::encode(rm)         |
+            OPTION::encode(option) |
+            S::encode(s)           |
+            RN::encode(rn)         |
+            RT::encode(rt);
+    }
+};
+
+struct LoadPCRelativeOffsetLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x18000000;
+
+    using OPC   = EncodingField<30, 2 >;
+    using IMM19 = EncodingField< 5, 19>;
+    using RT    = EncodingField< 0, 5 >;
+
+    std::uint8_t  opc   {};
+    std::uint32_t imm19 {};
+    std::uint8_t  rt    {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits            |
+            OPC::encode(opc)     |
+            IMM19::encode(imm19) |
+            RT::encode(rt);
+    }
+};
+
 }
 }
 

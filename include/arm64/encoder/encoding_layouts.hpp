@@ -275,6 +275,28 @@ struct ShiftRegisterOperandLayout {
     }
 };
 
+struct ConditionalSetLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x1A9F07E0u;
+
+    using SF   = EncodingField<31, 1 >;
+    using COND = EncodingField<12, 4 >;
+    using RD   = EncodingField< 0, 5 >;
+
+    bool         sf   {};
+    std::uint8_t cond {};
+    std::uint8_t rd   {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits          |
+            SF::encode(sf)     |
+            COND::encode(cond) |
+            RD::encode(rd);
+    }
+};
+
 }
 }
 

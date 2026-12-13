@@ -204,9 +204,9 @@ ARM64Instruction::validateOperands(void) const noexcept {
             return validateMemory();
         case O::B:
         case O::B_COND:
-        case O::BR:
-            return validateDirectBranch();
         case O::BL:
+            return validateDirectBranch();
+        case O::BR:
         case O::BLR:
         case O::RET:
             return validateIndirectBranch();
@@ -730,6 +730,45 @@ ARM64Instruction::validateMemory() const noexcept {
         },
         mem.offset
     );
+}
+
+ValidationResult
+ARM64Instruction::validateDirectBranch(void) const noexcept {
+    if (opcode_ == InstructionOpcode::B_COND) {
+        const auto& condition = std::get<ConditionOperand>(operands_[0]);
+
+        if (static_cast<unsigned>(condition.code) > 15) {
+            return fail(ValidationError::InvalidCondition);
+        }
+
+        return validatePCRelativeOffset(
+            std::get<ImmediateOperand>(operands_[1]).value,
+            19
+        );
+    }
+    return validatePCRelativeOffset(
+        std::get<ImmediateOperand>(operands_[0]).value,
+        26
+    );
+}
+
+ValidationResult
+ARM64Instruction::validateIndirectBranch(void) const noexcept {
+    if (layout_ == OperandLayout::NONE) {
+        return {};
+    }
+
+    const auto& rn = std::get<RegisterOperand>(operands_[0]);
+
+    if (rn.width != RegisterWidth::X) {
+        return fail(ValidationError::InvalidRegisterWidth);
+    }
+
+    if (rn.reg.type == RegisterType::SP) {
+        return fail(ValidationError::InvalidRegister);
+    }
+
+    return {};
 }
 
 }

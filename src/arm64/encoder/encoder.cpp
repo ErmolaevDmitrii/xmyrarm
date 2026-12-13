@@ -78,7 +78,7 @@ ARM64Encoder::encode(
         // Miscellaneous
         case InstructionOpcode::NOP:
         case InstructionOpcode::DMB:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeSystem(*armInstr);
         default:
             return fail(EncodeError::UnsupportedInstruction);
     }
@@ -962,6 +962,35 @@ ARM64Encoder::encodeConditionalSet(
             .rd   = rdEncoded
         }.encode()
     );
+}
+
+EncodeResult
+ARM64Encoder::encodeSystem(
+    const ARM64Instruction& instruction
+) const {
+    const auto  opcode   = instruction.getOpcode();
+    const auto& operands = instruction.getOperands();
+
+    switch (opcode) {
+        case InstructionOpcode::NOP:
+            return wordToBytes(
+                NopLayout{}.encode()
+            );
+
+        case InstructionOpcode::DMB: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[0]);
+
+            return wordToBytes(
+                DmbLayout {
+                    .CRm = static_cast<std::uint8_t>(imm.value)
+                }.encode()
+            );
+        }
+
+        default:
+            return fail(EncodeError::UnsupportedOpcode);
+    }
 }
 
 }

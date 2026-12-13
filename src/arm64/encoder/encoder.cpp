@@ -73,7 +73,7 @@ ARM64Encoder::encode(
         case InstructionOpcode::BL:
         case InstructionOpcode::BLR:
         case InstructionOpcode::RET:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeBranch(*armInstr);
         // Miscellaneous
         case InstructionOpcode::NOP:
         case InstructionOpcode::DMB:
@@ -750,6 +750,96 @@ ARM64Encoder::encodeMemory(
         },
         mem->offset
     );
+}
+
+EncodeResult
+ARM64Encoder::encodeBranch(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    switch (opcode) {
+        case InstructionOpcode::B:
+        case InstructionOpcode::BL: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[0]);
+
+            const auto offset =
+                std::bit_cast<std::int64_t>(imm.value);
+
+            return wordToBytes(
+                UnconditionalBranchImmediateLayout {
+                    .op = static_cast<std::uint8_t>(
+                        opcode == InstructionOpcode::BL
+                    ),
+                    .imm26 = static_cast<std::uint32_t>(
+                        offset / 4
+                    ) & 0x03FFFFFFu
+                }.encode()
+            );
+        }
+
+        case InstructionOpcode::B_COND: {
+            const auto& cond =
+                std::get<ConditionOperand>(operands[0]);
+
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[1]);
+
+            const auto offset =
+                std::bit_cast<std::int64_t>(imm.value);
+
+            return wordToBytes(
+                ConditionalBranchImmediateLayout {
+                    .imm19 = static_cast<std::uint32_t>(
+                        offset / 4
+                    ) & 0x7FFFFu,
+                    .cond = static_cast<std::uint8_t>(
+                        cond.code
+                    )
+                }.encode()
+            );
+        }
+
+        case InstructionOpcode::BR:
+        case InstructionOpcode::BLR:
+        case InstructionOpcode::RET: {
+            std::uint8_t opc {};
+            std::uint8_t rnEncoded {};
+
+            switch (opcode) {
+                case InstructionOpcode::BR:  opc = 0b0000; break;
+                case InstructionOpcode::BLR: opc = 0b0001; break;
+                case InstructionOpcode::RET: opc = 0b0010; break;
+                default:
+                    std::unreachable();
+            }
+
+            // RET without operands defaults to X30.
+            if (opcode == InstructionOpcode::RET &&
+                layout == OperandLayout::NONE) {
+                rnEncoded = 30;
+            } else {
+                const auto& rn =
+                    std::get<RegisterOperand>(operands[0]);
+
+                rnEncoded = rn.reg.id;
+            }
+
+            return wordToBytes(
+                UnconditionalBranchRegisterLayout {
+                    .opc = opc,
+                    .rn  = rnEncoded
+                }.encode()
+            );
+        }
+
+        default:
+            return fail(EncodeError::UnsupportedOpcode);
+    }
+    std::unreachable();
 }
 
 }

@@ -380,5 +380,12 @@ ARM64Instruction::validateShift(void) const noexcept {
     }
 }
 
+ValidationResult
+ARM64Instruction::validateCompare(void) const noexcept {
+    const auto& rn = std::get<RegisterOperand>(operands_[0]);
+
+    return validateArithmeticSources(rn, operands_[1]);
+}
+
 }
 }

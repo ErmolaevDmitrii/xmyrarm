@@ -42,7 +42,7 @@ ARM64Encoder::encode(
         case InstructionOpcode::LSL:
         case InstructionOpcode::LSR:
         case InstructionOpcode::ASR:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeShift(*armInstr);
         // Data movement
         case InstructionOpcode::MOV:
         case InstructionOpcode::MOVZ:
@@ -284,6 +284,110 @@ ARM64Encoder::encodeLogical(
                     .n    = encodedImm->n,
                     .immr = encodedImm->immr,
                     .imms = encodedImm->imms,
+                    .rn   = rnEncoded,
+                    .rd   = rdEncoded
+                }.encode()
+            );
+        }
+
+        default:
+            return fail(EncodeError::InvalidOperandLayout);
+    }
+}
+
+EncodeResult
+ARM64Encoder::encodeShift(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+    const auto& rn = std::get<RegisterOperand>(operands[1]);
+
+    const bool sf = (rd.width == RegisterWidth::X);
+
+    const auto rdEncoded = rd.reg.id;
+    const auto rnEncoded = rn.reg.id;
+
+    switch (layout) {
+        case OperandLayout::REG_REG_REG: {
+            const auto& rm =
+                std::get<RegisterOperand>(operands[2]);
+
+            std::uint8_t shiftOpcode {};
+
+            switch (opcode) {
+                case InstructionOpcode::LSL:
+                    shiftOpcode = 0b001000;
+                    break;
+                case InstructionOpcode::LSR:
+                    shiftOpcode = 0b001001;
+                    break;
+                case InstructionOpcode::ASR:
+                    shiftOpcode = 0b001010;
+                    break;
+                default:
+                    return fail(EncodeError::UnsupportedOpcode);
+            }
+
+            const auto rmEncoded = rm.reg.id;
+
+            return wordToBytes(
+                ShiftRegisterOperandLayout {
+                    .sf     = sf,
+                    .rm     = rmEncoded,
+                    .opcode = shiftOpcode,
+                    .rn     = rnEncoded,
+                    .rd     = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_IMM: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[2]);
+
+            const unsigned bits = sf ? 64 : 32;
+            const auto shift =
+                static_cast<unsigned>(imm.value);
+
+            std::uint8_t ops  {};
+            std::uint8_t immr {};
+            std::uint8_t imms {};
+
+            switch (opcode) {
+                case InstructionOpcode::LSL:
+                    ops  = 0b10;
+                    immr = static_cast<std::uint8_t>(
+                        (bits - shift) % bits
+                    );
+                    imms = static_cast<std::uint8_t>(
+                        bits - 1 - shift
+                    );
+                    break;
+                case InstructionOpcode::LSR:
+                    ops  = 0b10;
+                    immr = static_cast<std::uint8_t>(shift);
+                    imms = static_cast<std::uint8_t>(bits - 1);
+                    break;
+                case InstructionOpcode::ASR:
+                    ops  = 0b00;
+                    immr = static_cast<std::uint8_t>(shift);
+                    imms = static_cast<std::uint8_t>(bits - 1);
+                    break;
+                default:
+                    return fail(EncodeError::UnsupportedOpcode);
+            }
+
+            return wordToBytes(
+                ShiftImmediateLayout {
+                    .sf   = sf,
+                    .ops  = ops,
+                    .n    = sf,
+                    .immr = immr,
+                    .imms = imms,
                     .rn   = rnEncoded,
                     .rd   = rdEncoded
                 }.encode()

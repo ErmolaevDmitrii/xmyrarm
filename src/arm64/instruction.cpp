@@ -771,5 +771,16 @@ ARM64Instruction::validateIndirectBranch(void) const noexcept {
     return {};
 }
 
+ValidationResult
+ARM64Instruction::validateBarrier(void) const noexcept {
+    const auto option = std::get<ImmediateOperand>(operands_[0]).value;
+
+    if (option > 0xF || (option & 0b11) == 0) {
+        return fail(ValidationError::InvalidImmediate);
+    }
+
+    return {};
+}
+
 }
 }

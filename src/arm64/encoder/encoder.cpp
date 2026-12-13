@@ -61,12 +61,11 @@ ARM64Encoder::encode(
         case InstructionOpcode::LDRH:
         case InstructionOpcode::LDRSB:
         case InstructionOpcode::LDRSH:
-            return fail(EncodeError::InstructionNotImplemented);
         // Store
         case InstructionOpcode::STR:
         case InstructionOpcode::STRB:
         case InstructionOpcode::STRH:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeMemory(*armInstr);
         // Control flow
         case InstructionOpcode::B:
         case InstructionOpcode::B_COND:
@@ -563,6 +562,194 @@ ARM64Encoder::encodeMove(
             return fail(EncodeError::InvalidOperandLayout);
     }
     std::unreachable();
+}
+
+EncodeResult
+ARM64Encoder::encodeMemory(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rt = std::get<RegisterOperand>(operands[0]);
+
+    const bool sf = (rt.width == RegisterWidth::X);
+
+    const auto rtEncoded = rt.reg.id;
+
+    std::uint8_t size {};
+    std::uint8_t opc  {};
+
+    switch (opcode) {
+        // Store instructions.
+        case InstructionOpcode::STR:
+            size = sf ? 0b11 : 0b10;
+            opc  = 0b00;
+            break;
+        case InstructionOpcode::STRB:
+            size = 0b00;
+            opc  = 0b00;
+            break;
+        case InstructionOpcode::STRH:
+            size = 0b01;
+            opc  = 0b00;
+            break;
+        // Load instructions.
+        case InstructionOpcode::LDR:
+            size = sf ? 0b11 : 0b10;
+            opc  = 0b01;
+            break;
+        case InstructionOpcode::LDRB:
+            size = 0b00;
+            opc  = 0b01;
+            break;
+        case InstructionOpcode::LDRH:
+            size = 0b01;
+            opc  = 0b01;
+            break;
+        // Signed load instructions.
+        case InstructionOpcode::LDRSB:
+            size = 0b00;
+            opc  = sf ? 0b10 : 0b11;
+            break;
+        case InstructionOpcode::LDRSH:
+            size = 0b01;
+            opc  = sf ? 0b10 : 0b11;
+            break;
+        default:
+            return fail(EncodeError::UnsupportedOpcode);
+    }
+
+    // PC-relative load.
+    if (layout == OperandLayout::REG_IMM) {
+        if (opcode != InstructionOpcode::LDR) {
+            return fail(EncodeError::InvalidOperandLayout);
+        }
+
+        const auto& imm =
+            std::get<ImmediateOperand>(operands[1]);
+
+        const auto offset =
+            std::bit_cast<std::int64_t>(imm.value);
+
+        return wordToBytes(
+            LoadPCRelativeOffsetLayout {
+                .opc   = static_cast<std::uint8_t>(sf),
+                .imm19 = static_cast<std::uint32_t>(
+                    offset / 4
+                ) & 0x7FFFFu,
+                .rt    = rtEncoded
+            }.encode()
+        );
+    }
+
+    // Common load/store memory operand.
+    const auto* mem =
+        std::get_if<MemoryOperand>(&operands[1]);
+
+    if (mem == nullptr) {
+        return fail(EncodeError::InvalidOperandLayout);
+    }
+
+    const auto rnEncoded = static_cast<std::uint8_t>(
+        mem->base.type == RegisterType::SP ? 31 : mem->base.id
+    );
+
+    const unsigned accessSize = 1u << size;
+
+    return std::visit(
+        [&](const auto& offset) -> EncodeResult {
+            using T = std::decay_t<decltype(offset)>;
+
+            if constexpr (
+                std::is_same_v<T, ImmediateMemoryOffsetOperand>
+            ) {
+                switch (offset.mode) {
+                    case AddressingMode::Offset:
+                        return wordToBytes(
+                            MemoryUnsignedImmediateOffsetLayout {
+                                .size  = size,
+                                .opc   = opc,
+                                .imm12 = static_cast<std::uint16_t>(
+                                    offset.value / accessSize
+                                ),
+                                .rn    = rnEncoded,
+                                .rt    = rtEncoded
+                            }.encode()
+                        );
+
+                    case AddressingMode::PreIndexed:
+                    case AddressingMode::PostIndexed:
+                        return wordToBytes(
+                            MemorySignedImmediateOffsetLayout {
+                                .size = size,
+                                .opc  = opc,
+                                .imm9 = static_cast<std::uint16_t>(
+                                    offset.value & 0x1FF
+                                ),
+                                .mode = static_cast<std::uint8_t>(
+                                    offset.mode ==
+                                        AddressingMode::PreIndexed
+                                            ? 0b11
+                                            : 0b01
+                                ),
+                                .rn = rnEncoded,
+                                .rt = rtEncoded
+                            }.encode()
+                        );
+
+                    default:
+                        return std::unexpected(
+                            EncodeError::InvalidOperandLayout
+                        );
+                }
+            } else if constexpr (
+                std::is_same_v<T, ExtendedRegisterOperand>
+            ) {
+                const auto offsetRegEncoded = offset.reg.reg.id;
+
+                return wordToBytes(
+                    MemoryRegisterOffsetLayout {
+                        .size   = size,
+                        .opc    = opc,
+                        .rm     = offsetRegEncoded,
+                        .option = encodeMemoryExtension(
+                            offset.extendType
+                        ),
+                        .s      = static_cast<std::uint8_t>(
+                            offset.shamt != 0
+                        ),
+                        .rn     = rnEncoded,
+                        .rt     = rtEncoded
+                    }.encode()
+                );
+            } else if constexpr (
+                std::is_same_v<T, ShiftedRegisterOperand>
+            ) {
+                const auto offsetRegEncoded = offset.reg.reg.id;
+
+                return wordToBytes(
+                    MemoryRegisterOffsetLayout {
+                        .size   = size,
+                        .opc    = opc,
+                        .rm     = offsetRegEncoded,
+                        .option = 0b011,
+                        .s      = static_cast<std::uint8_t>(
+                            offset.shamt != 0
+                        ),
+                        .rn     = rnEncoded,
+                        .rt     = rtEncoded
+                    }.encode()
+                );
+            } else {
+                return std::unexpected(
+                    EncodeError::InvalidOperandLayout
+                );
+            }
+        },
+        mem->offset
+    );
 }
 
 }

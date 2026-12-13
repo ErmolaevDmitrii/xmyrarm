@@ -154,6 +154,28 @@ encodeMoveWideImmediate(
     return std::nullopt;
 }
 
+template<typename T>
+[[nodiscard]]
+constexpr std::uint8_t
+encodeMemoryExtension(T type) noexcept {
+    // Support LSL if it is explicitly defined
+    // in the extension enumeration.
+    if constexpr (requires { T::LSL; }) {
+        if (type == T::LSL) {
+            return 0b011;
+        }
+    }
+
+    switch (type) {
+        case T::UXTW: return 0b010;
+        case T::UXTX: return 0b011;
+        case T::SXTW: return 0b110;
+        case T::SXTX: return 0b111;
+    }
+
+    std::unreachable();
+}
+
 }
 }
 

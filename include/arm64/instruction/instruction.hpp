@@ -65,6 +65,12 @@ public:
     }
 
     [[nodiscard]]
+    OperandLayout
+    getLayout(void) const noexcept {
+        return layout_;
+    }
+
+    [[nodiscard]]
     ValidationResult validateInstruction(void) const noexcept;
 
 private:

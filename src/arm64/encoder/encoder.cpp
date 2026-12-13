@@ -3,6 +3,8 @@
 namespace xmyrarm {
 namespace arm64 {
 
+using EncodingWord = ARM64Encoder::EncodindWord;
+
 [[nodiscard]]
 static constexpr EncodeResult fail(EncodeError error) noexcept {
     return std::unexpected(error);
@@ -30,7 +32,7 @@ ARM64Encoder::encode(
         // Arithmetic
         case InstructionOpcode::ADD:
         case InstructionOpcode::SUB:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeArithmetics(*armInstr);
         // Logical
         case InstructionOpcode::AND:
         case InstructionOpcode::ORR:
@@ -79,6 +81,112 @@ ARM64Encoder::encode(
         default:
             return fail(EncodeError::UnsupportedInstruction);
     }
+    std::unreachable();
+}
+
+EncodeResult
+ARM64Encoder::encodeArithmetics(
+    const ARM64Instruction& instruction
+) const noexcept {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+    const auto& rn = std::get<RegisterOperand>(operands[1]);
+
+    const bool sf = rd.width == RegisterWidth::X;
+    const bool op = opcode == InstructionOpcode::SUB;
+
+    const auto rdEncoded = rd.reg.id;
+    const auto rnEncoded = rn.reg.id;
+
+    switch (layout) {
+        case OperandLayout::REG_REG_IMM: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[2]);
+
+            const bool sh = imm.value > 0xFFF;
+
+            return wordToBytes(
+                AddSubImmediateLayout {
+                    .sf    = sf,
+                    .s     = false,
+                    .op    = op,
+                    .sh    = sh,
+                    .imm12 = static_cast<std::uint16_t>(
+                        sh ? imm.value >> 12 : imm.value
+                    ),
+                    .rn    = rnEncoded,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_REG: {
+            const auto& rm =
+                std::get<RegisterOperand>(operands[2]);
+
+            const auto rmEncoded = rm.reg.id;
+
+            return wordToBytes(
+                AddSubShiftedRegisterLayout {
+                    .sf    = sf,
+                    .op    = op,
+                    .s     = false,
+                    .shift = 0,
+                    .rm    = rmEncoded,
+                    .imm6  = 0,
+                    .rn    = rnEncoded,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_SHIFTED_REG: {
+            const auto& rm =
+                std::get<ShiftedRegisterOperand>(operands[2]);
+
+            const auto rmEncoded    = rm.reg.reg.id;
+
+            return wordToBytes(
+                AddSubShiftedRegisterLayout {
+                    .sf    = sf,
+                    .op    = op,
+                    .s     = false,
+                    .shift = static_cast<uint8_t>(rm.shiftType),
+                    .rm    = rmEncoded,
+                    .imm6  = static_cast<std::uint8_t>(rm.shamt),
+                    .rn    = rnEncoded,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_EXTENDED_REG: {
+            const auto& rm =
+                std::get<ExtendedRegisterOperand>(operands[2]);
+
+            const auto rmEncoded = rm.reg.reg.id;
+
+            return wordToBytes(
+                AddSubExtendedRegisterLayout {
+                    .sf     = sf,
+                    .s      = false,
+                    .op     = op,
+                    .rm     = rmEncoded,
+                    .option = static_cast<std::uint8_t>(rm.extendType),
+                    .imm3   = static_cast<std::uint8_t>(rm.shamt),
+                    .rn     = rnEncoded,
+                    .rd     = rdEncoded
+                }.encode()
+            );
+        }
+
+        default:
+            return fail(EncodeError::InvalidOperandLayout);
+    }
+    std::unreachable();
 }
 
 }

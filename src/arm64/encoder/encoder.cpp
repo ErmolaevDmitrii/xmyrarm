@@ -53,8 +53,9 @@ ARM64Encoder::encode(
         // Comparison
         case InstructionOpcode::CMP:
         case InstructionOpcode::CMN:
+            return encodeCompare(*armInstr);
         case InstructionOpcode::CSET:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeConditionalSet(*armInstr);
         // Load
         case InstructionOpcode::LDR:
         case InstructionOpcode::LDRB:
@@ -840,6 +841,127 @@ ARM64Encoder::encodeBranch(
             return fail(EncodeError::UnsupportedOpcode);
     }
     std::unreachable();
+}
+
+EncodeResult
+ARM64Encoder::encodeCompare(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rn = std::get<RegisterOperand>(operands[0]);
+
+    const bool sf = (rn.width == RegisterWidth::X);
+    const bool op = (opcode == InstructionOpcode::CMP);
+
+    const auto rnEncoded = rn.reg.id;
+
+    return std::visit(
+        [&](const auto& operand) -> EncodeResult {
+            using T = std::decay_t<decltype(operand)>;
+
+            if constexpr (
+                std::is_same_v<T, ImmediateOperand>
+            ) {
+                const bool sh = operand.value > 0xFFF;
+
+                return wordToBytes(
+                    CmpCmnImmediateLayout {
+                        .sf    = sf,
+                        .op    = op,
+                        .sh    = sh,
+                        .imm12 = static_cast<std::uint16_t>(
+                            sh ? operand.value >> 12
+                               : operand.value
+                        ),
+                        .rn    = rnEncoded
+                    }.encode()
+                );
+            } else if constexpr (
+                std::is_same_v<T, RegisterOperand>
+            ) {
+                const auto rmEncoded = operand.reg.id;
+
+                return wordToBytes(
+                    CmpCmnShiftedRegisterLayout {
+                        .sf    = sf,
+                        .op    = op,
+                        .shift = 0,
+                        .rm    = rmEncoded,
+                        .imm6  = 0,
+                        .rn    = rnEncoded
+                    }.encode()
+                );
+            } else if constexpr (
+                std::is_same_v<T, ShiftedRegisterOperand>
+            ) {
+                const auto rmEncoded = operand.reg.reg.id;
+
+                return wordToBytes(
+                    CmpCmnShiftedRegisterLayout {
+                        .sf    = sf,
+                        .op    = op,
+                        .shift = static_cast<std::uint8_t>(
+                            operand.shiftType
+                        ),
+                        .rm    = rmEncoded,
+                        .imm6  = static_cast<std::uint8_t>(
+                            operand.shamt
+                        ),
+                        .rn    = rnEncoded
+                    }.encode()
+                );
+            } else if constexpr (
+                std::is_same_v<T, ExtendedRegisterOperand>
+            ) {
+                const auto rmEncoded = operand.reg.reg.id;
+
+                return wordToBytes(
+                    CmpCmnExtendedRegisterLayout {
+                        .sf     = sf,
+                        .op     = op,
+                        .rm     = rmEncoded,
+                        .option = static_cast<std::uint8_t>(
+                            operand.extendType
+                        ),
+                        .imm3   = static_cast<std::uint8_t>(
+                            operand.shamt
+                        ),
+                        .rn     = rnEncoded
+                    }.encode()
+                );
+            } else {
+                return fail(EncodeError::InvalidOperandLayout);
+            }
+        },
+        operands[1]
+    );
+}
+
+EncodeResult
+ARM64Encoder::encodeConditionalSet(
+    const ARM64Instruction& instruction
+) const {
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd   = std::get<RegisterOperand>(operands[0]);
+    const auto& cond = std::get<ConditionOperand>(operands[1]);
+
+    const bool sf = (rd.width == RegisterWidth::X);
+
+    const auto condEncoded = static_cast<std::uint8_t>(
+        static_cast<std::uint8_t>(cond.code) ^ 0b0001
+    );
+    const auto rdEncoded = rd.reg.id;
+
+    return wordToBytes(
+        ConditionalSetLayout {
+            .sf   = sf,
+            .cond = condEncoded,
+            .rd   = rdEncoded
+        }.encode()
+    );
 }
 
 }

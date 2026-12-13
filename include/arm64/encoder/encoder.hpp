@@ -43,7 +43,12 @@ private:
     ) const;
 
     [[nodiscard]]
-    EncodeResult encodeConditional(
+    EncodeResult encodeCompare(
+        const ARM64Instruction& instruction
+    ) const;
+
+    [[nodiscard]]
+    EncodeResult encodeConditionalSet(
         const ARM64Instruction& instruction
     ) const;
 

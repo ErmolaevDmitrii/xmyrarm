@@ -1,9 +1,11 @@
 #include "arm64/encoder/encoder.hpp"
 
+#include <utility>
+
 namespace xmyrarm {
 namespace arm64 {
 
-using EncodingWord = ARM64Encoder::EncodindWord;
+using EncodingWord = ARM64Encoder::EncodingWord;
 
 [[nodiscard]]
 static constexpr EncodeResult fail(EncodeError error) noexcept {
@@ -24,8 +26,17 @@ ARM64Encoder::encode(
         return fail(EncodeError::InvalidInstruction);
     }
 
-    if(!armInstr->validateInstruction().has_value()) {
-        return fail(EncodeError::InvalidInstruction);
+    if (const auto validation = armInstr->validateInstruction(); !validation) {
+        switch (validation.error()) {
+            case ValidationError::UnsupportedOpcode:
+                return fail(EncodeError::UnsupportedOpcode);
+            case ValidationError::InvalidOperandLayout:
+                return fail(EncodeError::InvalidOperandLayout);
+            case ValidationError::InvalidImmediate:
+                return fail(EncodeError::InvalidImmediate);
+            default:
+                return fail(EncodeError::InvalidOperands);
+        }
     }
 
     switch(armInstr->getOpcode()) {
@@ -715,7 +726,7 @@ ARM64Encoder::encodeMemory(
                         .size   = size,
                         .opc    = opc,
                         .rm     = offsetRegEncoded,
-                        .option = encodeMemoryExtension(
+                        .option = static_cast<std::uint8_t>(
                             offset.extendType
                         ),
                         .s      = static_cast<std::uint8_t>(

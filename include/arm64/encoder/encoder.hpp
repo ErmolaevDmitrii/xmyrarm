@@ -13,7 +13,7 @@ namespace arm64 {
 
 class ARM64Encoder final : public Encoder {
 public:
-    using EncodindWord = std::uint32_t;
+    using EncodingWord = std::uint32_t;
     [[nodiscard]]
     EncodeResult encode(const Instruction& instruction) const override;
 private:

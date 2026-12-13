@@ -1,0 +1,274 @@
+#ifndef ARM64_INSTRUCTION_OPERAND_LAYOUTS_HPP
+#define ARM64_INSTRUCTION_OPERAND_LAYOUTS_HPP
+
+#include <cstdint>
+#include <span>
+#include <array>
+#include <algorithm>
+
+#include "instruction_operand.hpp"
+#include "instruction_opcode.hpp"
+
+namespace xmyrarm {
+namespace arm64 {
+
+enum class OperandLayout : std::uint8_t {
+    NONE,
+
+    // Single operand
+    REG,
+    IMM,
+
+    // Two operands
+    REG_REG,
+    REG_IMM,
+    REG_MEM,
+    REG_COND,
+    COND_IMM,
+    REG_SHIFTED_REG,
+    REG_EXTENDED_REG,
+
+    // Three operands
+    REG_REG_REG,
+    REG_REG_IMM,
+    REG_IMM_IMM,
+    REG_REG_SHIFTED_REG,
+    REG_REG_EXTENDED_REG,
+
+    INVALID
+};
+
+template<typename... Types>
+bool matchesLayout(
+    std::span<const Operand> operands
+) noexcept {
+    if (operands.size() != sizeof...(Types)) {
+        return false;
+    }
+
+    std::size_t index = 0;
+
+    return (
+        std::holds_alternative<Types>(operands[index++])
+        && ...
+    );
+};
+
+inline OperandLayout getOperandLayout(
+    std::span<const Operand> operands
+) noexcept {
+    using Reg = RegisterOperand;
+    using Imm = ImmediateOperand;
+    using Mem = MemoryOperand;
+    using ShR = ShiftedRegisterOperand;
+    using ExR = ExtendedRegisterOperand;
+    using Cond = ConditionOperand;
+
+    if (operands.empty())
+        return OperandLayout::NONE;
+
+    if (matchesLayout<Reg>(operands))
+        return OperandLayout::REG;
+
+    if (matchesLayout<Imm>(operands))
+        return OperandLayout::IMM;
+
+    if (matchesLayout<Reg, Reg>(operands))
+        return OperandLayout::REG_REG;
+
+    if (matchesLayout<Reg, Imm>(operands))
+        return OperandLayout::REG_IMM;
+
+    if (matchesLayout<Reg, Mem>(operands))
+        return OperandLayout::REG_MEM;
+
+    if (matchesLayout<Reg, Cond>(operands))
+        return OperandLayout::REG_COND;
+
+    if (matchesLayout<Cond, Imm>(operands))
+        return OperandLayout::COND_IMM;
+
+    if (matchesLayout<Reg, ShR>(operands))
+        return OperandLayout::REG_SHIFTED_REG;
+
+    if (matchesLayout<Reg, ExR>(operands))
+        return OperandLayout::REG_EXTENDED_REG;
+
+    if (matchesLayout<Reg, Reg, Reg>(operands))
+        return OperandLayout::REG_REG_REG;
+
+    if (matchesLayout<Reg, Reg, Imm>(operands))
+        return OperandLayout::REG_REG_IMM;
+
+    if (matchesLayout<Reg, Imm, Imm>(operands))
+        return OperandLayout::REG_IMM_IMM;
+
+    if (matchesLayout<Reg, Reg, ShR>(operands))
+        return OperandLayout::REG_REG_SHIFTED_REG;
+
+    if (matchesLayout<Reg, Reg, ExR>(operands))
+        return OperandLayout::REG_REG_EXTENDED_REG;
+
+    return OperandLayout::INVALID;
+}
+
+namespace layouts {
+
+using L = OperandLayout;
+
+// Arithmetic
+inline constexpr std::array arithmetic {
+    L::REG_REG_REG,
+    L::REG_REG_IMM,
+    L::REG_REG_SHIFTED_REG,
+    L::REG_REG_EXTENDED_REG
+};
+
+// Logical
+inline constexpr std::array logical {
+    L::REG_REG_REG,
+    L::REG_REG_IMM,
+    L::REG_REG_SHIFTED_REG
+};
+
+// Shift
+inline constexpr std::array shift {
+    L::REG_REG_REG,
+    L::REG_REG_IMM
+};
+
+// Move
+inline constexpr std::array move {
+    L::REG_REG,
+    L::REG_IMM
+};
+
+// Wide immediate move
+inline constexpr std::array moveWide {
+    L::REG_IMM,
+    L::REG_IMM_IMM
+};
+
+// Comparison
+inline constexpr std::array compare {
+    L::REG_REG,
+    L::REG_IMM,
+    L::REG_SHIFTED_REG,
+    L::REG_EXTENDED_REG
+};
+
+// Conditional set
+inline constexpr std::array conditionalSet {
+    L::REG_COND
+};
+
+// Load
+inline constexpr std::array load {
+    L::REG_MEM,
+    L::REG_IMM
+};
+
+// Memory access
+inline constexpr std::array memory {
+    L::REG_MEM
+};
+
+// Direct branch and barrier
+inline constexpr std::array immediate {
+    L::IMM
+};
+
+// Conditional branch
+inline constexpr std::array conditionalBranch {
+    L::COND_IMM
+};
+
+// Indirect branch
+inline constexpr std::array indirectBranch {
+    L::REG
+};
+
+// Return
+inline constexpr std::array ret {
+    L::NONE,
+    L::REG
+};
+
+// No operands
+inline constexpr std::array none {
+    L::NONE
+};
+
+}
+
+[[nodiscard]]
+constexpr std::span<const OperandLayout>
+getSupportedLayouts(InstructionOpcode opcode) noexcept {
+    using O = InstructionOpcode;
+
+    switch (opcode) {
+        case O::ADD:
+        case O::SUB:
+            return layouts::arithmetic;
+        case O::AND:
+        case O::ORR:
+        case O::EOR:
+            return layouts::logical;
+        case O::LSL:
+        case O::LSR:
+        case O::ASR:
+            return layouts::shift;
+        case O::MOV:
+            return layouts::move;
+        case O::MOVZ:
+        case O::MOVK:
+        case O::MOVN:
+            return layouts::moveWide;
+        case O::CMP:
+        case O::CMN:
+            return layouts::compare;
+        case O::CSET:
+            return layouts::conditionalSet;
+        case O::LDR:
+            return layouts::load;
+        case O::LDRB:
+        case O::LDRH:
+        case O::LDRSB:
+        case O::LDRSH:
+        case O::STR:
+        case O::STRB:
+        case O::STRH:
+            return layouts::memory;
+        case O::B:
+        case O::BL:
+        case O::DMB:
+            return layouts::immediate;
+        case O::B_COND:
+            return layouts::conditionalBranch;
+        case O::BR:
+        case O::BLR:
+            return layouts::indirectBranch;
+        case O::RET:
+            return layouts::ret;
+        case O::NOP:
+            return layouts::none;
+    }
+
+    return {};
+}
+
+[[nodiscard]]
+constexpr bool isLayoutSupported(
+    InstructionOpcode opcode,
+    OperandLayout     layout
+) noexcept {
+    return std::ranges::contains(
+        getSupportedLayouts(opcode),
+        layout
+    );
+}
+
+}
+}
+
+#endif

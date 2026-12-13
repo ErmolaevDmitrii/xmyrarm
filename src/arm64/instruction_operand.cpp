@@ -1,0 +1,134 @@
+#include "arm64/instruction_operand.hpp"
+
+namespace xmyrarm {
+namespace arm64 {
+
+bool
+Register::isValid(void) const noexcept {
+    switch (type)
+    {
+    case RegisterType::GPR:
+        return id < 31;
+    case RegisterType::SP:
+    case RegisterType::ZR:
+        return id == 31;
+    default:
+        return false;
+    }
+}
+
+bool
+RegisterOperand::isValid(void) const noexcept {
+    return reg.isValid() &&
+            (width == RegisterWidth::W ||
+             width == RegisterWidth::X);
+}
+
+bool
+ShiftedRegisterOperand::isValid() const noexcept {
+    return reg.isValid() &&
+           reg.reg.type != RegisterType::SP &&
+           static_cast<std::uint8_t>(shiftType) <= 3 &&
+           shamt < static_cast<std::uint8_t>(reg.width);
+}
+
+bool
+ExtendedRegisterOperand::isValid(void) const noexcept {
+    if (!reg.isValid() ||
+        reg.reg.type == RegisterType::SP ||
+        shamt > 4) {
+        return false;
+    }
+
+    switch (extendType)
+    {
+        case ExtendedRegisterType::UXTB:
+        case ExtendedRegisterType::UXTH:
+        case ExtendedRegisterType::UXTW:
+        case ExtendedRegisterType::SXTB:
+        case ExtendedRegisterType::SXTH:
+        case ExtendedRegisterType::SXTW:
+            return reg.width == RegisterWidth::W;
+        case ExtendedRegisterType::UXTX:
+        case ExtendedRegisterType::SXTX:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool
+ImmediateMemoryOffsetOperand::isValid() const noexcept {
+    return mode == AddressingMode::Offset     ||
+           mode == AddressingMode::PreIndexed ||
+           mode == AddressingMode::PostIndexed;
+}
+
+bool
+MemoryOperand::isValid(void) const noexcept {
+    if (!base.isValid() ||
+        base.type == RegisterType::ZR) {
+        return false;
+    }
+
+    if (const auto* tmp =
+        std::get_if<ImmediateMemoryOffsetOperand>(&offset)) {
+
+        return tmp->isValid();
+    }
+    else if (const auto* tmp =
+        std::get_if<ExtendedRegisterOperand>(&offset)) {
+
+        if (!tmp->isValid() || tmp->shamt > 3) {
+            return false;
+        }
+
+        switch (tmp->extendType) {
+        case ExtendedRegisterType::UXTW:
+        case ExtendedRegisterType::SXTW:
+            return tmp->reg.width == RegisterWidth::W;
+
+        case ExtendedRegisterType::UXTX:
+        case ExtendedRegisterType::SXTX:
+            return tmp->reg.width == RegisterWidth::X;
+
+        default:
+            return false;
+        }
+    }
+    else if (const auto* tmp =
+        std::get_if<ShiftedRegisterOperand>(&offset)) {
+
+        return tmp->isValid() &&
+                tmp->reg.width == RegisterWidth::X &&
+                tmp->shiftType == ShiftedRegisterType::LSL &&
+                tmp->shamt <= 3;
+    }
+
+    return false;
+}
+
+bool
+ImmediateOperand::isValid(void) const noexcept {
+    return true;
+}
+
+bool ConditionOperand::isValid() const noexcept {
+    return static_cast<std::uint8_t>(code) <= static_cast<std::uint8_t>(ConditionCode::NV);
+}
+
+bool isValidOperand(const Operand& operand) noexcept {
+    if (operand.valueless_by_exception()) {
+        return false;
+    }
+
+    return std::visit(
+        [](const auto& value) noexcept {
+            return value.isValid();
+        },
+        operand
+    );
+}
+
+}
+}

@@ -82,6 +82,35 @@ isLogicalImmediate(
 }
 
 [[nodiscard]]
+constexpr bool isWideMoveImmediate(
+    std::uint64_t value,
+    RegisterWidth width
+) noexcept {
+    const unsigned bits = registerBits(width);
+
+    if (bits != 32 && bits != 64) {
+        return false;
+    }
+
+    const auto mask = bitMask(bits);
+    if (value > mask) {
+        return false;
+    }
+
+    for (std::size_t shift = 0; shift < bits; shift += 16) {
+        const auto field = std::uint64_t{0xFFFF} << shift;
+
+        if ((value & ~field) == 0) {
+            return true; // MOVZ
+        }
+        if (((~value & mask) & ~field) == 0) {
+            return true; // MOVN
+        }
+    }
+    return false;
+}
+
+[[nodiscard]]
 constexpr bool isShiftAmountValid(
     RegisterWidth width,
     std::uint64_t amount
@@ -385,6 +414,73 @@ ARM64Instruction::validateCompare(void) const noexcept {
     const auto& rn = std::get<RegisterOperand>(operands_[0]);
 
     return validateArithmeticSources(rn, operands_[1]);
+}
+
+ValidationResult
+ARM64Instruction::validateMove(void) const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+
+    switch(layout_) {
+        case OperandLayout::REG_REG: {
+            const auto& rn = std::get<RegisterOperand>(operands_[1]);
+
+            if (!haveSameWidth(rd, rn)) {
+                return fail(ValidationError::RegisterWidthMismatch);
+            }
+
+            const RegisterType dst = rd.reg.type;
+            const RegisterType src = rn.reg.type;
+
+            if ((dst == RegisterType::SP && src == RegisterType::ZR) ||
+                (dst == RegisterType::ZR && src == RegisterType::SP)) {
+                return fail(ValidationError::InvalidRegister);
+            }
+
+            return {};
+        }
+        case OperandLayout::REG_IMM: {
+            const auto value = std::get<ImmediateOperand>(operands_[1]).value;
+            const bool wide  = (
+                rd.reg.type != RegisterType::SP &&
+                isWideMoveImmediate(value, rd.width)
+            );
+            const bool logical = (
+                rd.reg.type != RegisterType::ZR &&
+                isLogicalImmediate(value, rd.width)
+            );
+
+            if (!wide && !logical) {
+                return fail(ValidationError::InvalidImmediate);
+            }
+
+            return {};
+        }
+        default:
+            return fail(ValidationError::InvalidOperandLayout);
+    }
+}
+
+ValidationResult
+ARM64Instruction::validateMoveWide(void) const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+
+    if (rd.reg.type == RegisterType::SP) {
+        return fail(ValidationError::InvalidRegister);
+    }
+
+    const auto& imm = std::get<ImmediateOperand>(operands_[1]);
+    if (imm.value > 0xFFFF) {
+        return fail(ValidationError::InvalidImmediate);
+    }
+
+    const auto shift = layout_ == OperandLayout::REG_IMM_IMM
+        ? std::get<ImmediateOperand>(operands_[2]).value : 0;
+
+    if (shift % 16 != 0 || shift >= registerBits(rd.width)) {
+        return fail(ValidationError::InvalidShiftAmount);
+    }
+
+    return {};
 }
 
 }

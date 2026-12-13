@@ -612,6 +612,33 @@ struct TestBitAndBranchImmediateLayout {
     }
 };
 
+struct NopLayout {
+    static constexpr std::uint32_t FixedBits =
+        0xD503201Fu;
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits;
+    }
+};
+
+struct DmbLayout {
+    static constexpr std::uint32_t FixedBits =
+        0xD50330BFu;
+
+    using CRM = EncodingField< 8, 4 >;
+
+    std::uint8_t CRm {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits        |
+            CRM::encode(CRm);
+    }
+};
+
 }
 }
 

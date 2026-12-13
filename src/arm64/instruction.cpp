@@ -21,21 +21,66 @@ constexpr bool haveSameWidth(
 template<typename... Registers>
 [[nodiscard]]
 constexpr bool excludeRegisterType(
-    RegisterType type, const Registers&... regs
+    const RegisterType& type, const Registers&... regs
 ) noexcept {
     return ((regs.reg.type != type) && ...);
 }
 
 [[nodiscard]]
-constexpr bool isArithmeticImmediate(std::uint64_t value) {
+constexpr unsigned registerBits(const RegisterWidth& width) noexcept {
+    return static_cast<unsigned>(width);
+}
+
+[[nodiscard]]
+constexpr std::uint64_t bitMask(const unsigned& bits) noexcept {
+    return bits == 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+}
+
+[[nodiscard]]
+constexpr bool isArithmeticImmediate(const std::uint64_t& value) noexcept {
     return value <= 0xFFF ||
         ((value & 0xFFF) == 0 && (value >> 12) <= 0xFFF);
 }
 
 [[nodiscard]]
-constexpr unsigned registerBits(RegisterWidth width) noexcept {
-    return static_cast<unsigned>(width);
+constexpr bool
+isLogicalImmediate(
+    const std::uint64_t& value,
+    const RegisterWidth& width
+) noexcept {
+    const unsigned bits = registerBits(width);
+
+    if (bits != 32 && bits != 64) {
+        return false;
+    }
+
+    const auto mask = bitMask(bits);
+
+    if (value > mask || value == 0 || value == mask) {
+        return false;
+    }
+
+    for (std::size_t size = 2; size <= bits; size *= 2) {
+        const auto pattern = value & bitMask(size);
+
+        std::uint64_t repeated = 0;
+
+        for(std::size_t i = 0; i < bits; i+= size) {
+            repeated |= pattern << i;
+        }
+
+        if (repeated != value) {
+            continue;
+        }
+
+        const auto rotated = (pattern >> 1) | ((pattern & 1) << (size - 1));
+        if (std::popcount(pattern ^ rotated) == 2)
+            return true;
+    }
+
+    return false;
 }
+
 
 [[nodiscard]]
 constexpr bool isShiftAmountValid(
@@ -264,6 +309,52 @@ ARM64Instruction::validateArithmetics(void) const noexcept {
     }
 
     return validateArithmeticSources(rn, operands_[2]);
+}
+
+[[nodiscard]]
+ValidationResult
+ARM64Instruction::validateLogical(void) const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+    const auto& rn = std::get<RegisterOperand>(operands_[1]);
+
+    if (!haveSameWidth(rd, rn)) {
+        return fail(ValidationError::RegisterWidthMismatch);
+    }
+
+    if (layout_ == OperandLayout::REG_REG_IMM) {
+        if(rd.reg.type == RegisterType::ZR ||
+           rn.reg.type == RegisterType::SP) {
+            return fail(ValidationError::InvalidRegister);
+        }
+
+        const auto& imm = std::get<ImmediateOperand>(operands_[2]);
+
+        if(!isLogicalImmediate(imm.value, rd.width)) {
+            return fail(ValidationError::InvalidImmediate);
+        }
+
+        return {};
+    }
+
+    if (rd.reg.type == RegisterType::SP) {
+        return fail(ValidationError::InvalidRegister);
+    }
+
+    switch(layout_) {
+        case OperandLayout::REG_REG_REG:
+            return validateRegisterPair(
+                rn,
+                std::get<RegisterOperand>(operands_[2])
+            );
+        case OperandLayout::REG_REG_SHIFTED_REG:
+            return validateShiftedSource(
+                rn,
+                std::get<ShiftedRegisterOperand>(operands_[2]),
+                true
+            );
+        default:
+            return fail(ValidationError::InvalidOperandLayout);
+    }
 }
 
 }

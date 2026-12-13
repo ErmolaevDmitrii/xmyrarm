@@ -6,6 +6,7 @@
 #include "../../encoder.hpp"
 #include "../instruction.hpp"
 #include "encoding_layouts.hpp"
+#include "encoder_immediates.hpp"
 
 namespace xmyrarm {
 namespace arm64 {
@@ -19,59 +20,52 @@ private:
     [[nodiscard]]
     EncodeResult encodeArithmetics(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeLogical(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeMove(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeShift(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeConditional(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeMemory(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeBranch(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
     EncodeResult encodeSystem(
         const ARM64Instruction& instruction
-    ) const noexcept;
+    ) const;
 
     [[nodiscard]]
-    const std::vector<std::uint8_t>
-    wordToBytes(EncodindWord word) const noexcept {
+    static const std::vector<std::uint8_t>
+    wordToBytes(EncodindWord word) {
         return {
             static_cast<std::uint8_t>(word),
             static_cast<std::uint8_t>(word >> 8),
             static_cast<std::uint8_t>(word >> 16),
             static_cast<std::uint8_t>(word >> 24)
         };
-    }
-
-    [[nodiscard]]
-    const std::uint32_t encodeRegister(
-        const RegisterOperand& op
-    ) const noexcept {
-        return static_cast<std::uint32_t>(op.reg.id);
     }
 };
 

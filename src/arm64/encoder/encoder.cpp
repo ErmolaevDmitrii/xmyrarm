@@ -37,7 +37,7 @@ ARM64Encoder::encode(
         case InstructionOpcode::AND:
         case InstructionOpcode::ORR:
         case InstructionOpcode::EOR:
-            return fail(EncodeError::InstructionNotImplemented);
+            return encodeLogical(*armInstr);
         // Shift
         case InstructionOpcode::LSL:
         case InstructionOpcode::LSR:
@@ -87,7 +87,7 @@ ARM64Encoder::encode(
 EncodeResult
 ARM64Encoder::encodeArithmetics(
     const ARM64Instruction& instruction
-) const noexcept {
+) const {
     const auto opcode    = instruction.getOpcode();
     const auto layout    = instruction.getLayout();
     const auto& operands = instruction.getOperands();
@@ -187,6 +187,112 @@ ARM64Encoder::encodeArithmetics(
             return fail(EncodeError::InvalidOperandLayout);
     }
     std::unreachable();
+}
+
+[[nodiscard]]
+EncodeResult
+ARM64Encoder::encodeLogical(
+    const ARM64Instruction& instruction
+) const {
+    const auto opcode    = instruction.getOpcode();
+    const auto layout    = instruction.getLayout();
+    const auto& operands = instruction.getOperands();
+
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+    const auto& rn = std::get<RegisterOperand>(operands[1]);
+
+    const bool sf = rd.width == RegisterWidth::X;
+
+    const auto rdEncoded = rd.reg.id;
+    const auto rnEncoded = rn.reg.id;
+
+    std::uint8_t ops {};
+
+    switch (opcode) {
+        case InstructionOpcode::AND:
+            ops = 0b00;
+            break;
+        case InstructionOpcode::ORR:
+            ops = 0b01;
+            break;
+        case InstructionOpcode::EOR:
+            ops = 0b10;
+            break;
+        default:
+            return fail(EncodeError::InvalidInstruction);
+    }
+
+    switch (layout) {
+        case OperandLayout::REG_REG_REG: {
+            const auto& rm =
+                std::get<RegisterOperand>(operands[2]);
+
+            const auto rmEncoded = rm.reg.id;
+
+            return wordToBytes(
+                LogicalShiftedRegisterLayout {
+                    .sf    = sf,
+                    .ops   = ops,
+                    .shift = 0,
+                    .n     = false,
+                    .rm    = rmEncoded,
+                    .imm6  = 0,
+                    .rn    = rnEncoded,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_SHIFTED_REG: {
+            const auto& rm =
+                std::get<ShiftedRegisterOperand>(operands[2]);
+
+            const auto rmEncoded = rm.reg.reg.id;
+
+            return wordToBytes(
+                LogicalShiftedRegisterLayout {
+                    .sf    = sf,
+                    .ops   = ops,
+                    .shift = static_cast<std::uint8_t>(rm.shiftType),
+                    .n     = false,
+                    .rm    = rmEncoded,
+                    .imm6  = static_cast<std::uint8_t>(rm.shamt),
+                    .rn    = rnEncoded,
+                    .rd    = rdEncoded
+                }.encode()
+            );
+        }
+
+        case OperandLayout::REG_REG_IMM: {
+            const auto& imm =
+                std::get<ImmediateOperand>(operands[2]);
+
+            const auto encodedImm =
+                encodeLogicalImmediate(
+                    imm.value,
+                    rd.width
+                );
+
+            if (!encodedImm) {
+                return fail(EncodeError::InvalidImmediate);
+            }
+
+            return wordToBytes(
+                LogicalImmediateLayout {
+                    .sf   = sf,
+                    .ops  = ops,
+                    .n    = encodedImm->n,
+                    .immr = encodedImm->immr,
+                    .imms = encodedImm->imms,
+                    .rn   = rnEncoded,
+                    .rd   = rdEncoded
+                }.encode()
+            );
+        }
+
+        default:
+            return fail(EncodeError::InvalidOperandLayout);
+    }
 }
 
 }

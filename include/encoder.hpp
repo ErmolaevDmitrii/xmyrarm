@@ -11,10 +11,11 @@
 namespace xmyrarm {
 
 enum class EncodeError : std::uint8_t {
+    UnsupportedInstruction,
     InvalidInstruction,
     InvalidOperandLayout,
-    UnsupportedInstruction,
     InvalidOperands,
+    InvalidImmediate,
     InstructionNotImplemented
 };
 

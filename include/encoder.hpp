@@ -13,7 +13,8 @@ namespace xmyrarm {
 enum class EncodeError : std::uint8_t {
     InvalidInstruction,
     UnsupportedInstruction,
-    InvalidOperands
+    InvalidOperands,
+    InstructionNotImplemented
 };
 
 using EncodedInstruction = std::vector<std::uint8_t>;

@@ -81,7 +81,6 @@ isLogicalImmediate(
     return false;
 }
 
-
 [[nodiscard]]
 constexpr bool isShiftAmountValid(
     RegisterWidth width,
@@ -90,8 +89,6 @@ constexpr bool isShiftAmountValid(
     return (width == RegisterWidth::W || width == RegisterWidth::X) &&
             amount < registerBits(width);
 }
-
-
 
 ValidationResult
 ARM64Instruction::validateInstruction(void) const noexcept {
@@ -281,7 +278,6 @@ validateArithmeticSources(
     }, source);
 }
 
-[[nodiscard]]
 ValidationResult
 ARM64Instruction::validateArithmetics(void) const noexcept {
     const auto& rd = std::get<RegisterOperand>(operands_[0]);
@@ -311,7 +307,6 @@ ARM64Instruction::validateArithmetics(void) const noexcept {
     return validateArithmeticSources(rn, operands_[2]);
 }
 
-[[nodiscard]]
 ValidationResult
 ARM64Instruction::validateLogical(void) const noexcept {
     const auto& rd = std::get<RegisterOperand>(operands_[0]);
@@ -352,6 +347,34 @@ ARM64Instruction::validateLogical(void) const noexcept {
                 std::get<ShiftedRegisterOperand>(operands_[2]),
                 true
             );
+        default:
+            return fail(ValidationError::InvalidOperandLayout);
+    }
+}
+
+ValidationResult
+ARM64Instruction::validateShift(void) const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+    const auto& rn = std::get<RegisterOperand>(operands_[1]);
+
+    if (const auto& result = validateRegisterPair(rd, rn); !result) {
+        return result;
+    }
+
+    switch(layout_) {
+        case OperandLayout::REG_REG_REG:
+            return validateRegisterPair(
+                rn,
+                std::get<RegisterOperand>(operands_[2])
+            );
+        case OperandLayout::REG_REG_IMM:
+            if(!isShiftAmountValid(
+                rd.width,
+                std::get<ImmediateOperand>(operands_[2]).value
+            )) {
+                return fail(ValidationError::InvalidImmediate);
+            }
+            return {};
         default:
             return fail(ValidationError::InvalidOperandLayout);
     }

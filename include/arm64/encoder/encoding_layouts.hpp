@@ -213,6 +213,68 @@ struct MoveWideImmediateLayout {
     }
 };
 
+struct ShiftImmediateLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x13000000u;
+
+    using SF    = EncodingField<31, 1 >;
+    using OPC   = EncodingField<29, 2 >;
+    using N     = EncodingField<22, 1 >;
+    using IMMR  = EncodingField<16, 6 >;
+    using IMMS  = EncodingField<10, 6 >;
+    using RN    = EncodingField< 5, 5 >;
+    using RD    = EncodingField< 0, 5 >;
+
+    bool         sf   {};
+    std::uint8_t ops  {};
+    bool         n    {};
+    std::uint8_t immr {};
+    std::uint8_t imms {};
+    std::uint8_t rn   {};
+    std::uint8_t rd   {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits          |
+            SF::encode(sf)     |
+            OPC::encode(ops)   |
+            N::encode(n)       |
+            IMMR::encode(immr) |
+            IMMS::encode(imms) |
+            RN::encode(rn)     |
+            RD::encode(rd);
+    }
+};
+
+struct ShiftRegisterOperandLayout {
+    static constexpr std::uint32_t FixedBits =
+        0x1AC00000u;
+
+    using SF     = EncodingField<31, 1 >;
+    using RM     = EncodingField<16, 5 >;
+    using OPCODE = EncodingField<10, 6 >;
+    using RN     = EncodingField< 5, 5 >;
+    using RD     = EncodingField< 0, 5 >;
+
+    bool         sf     {};
+    std::uint8_t rm     {};
+    std::uint8_t opcode {};
+    std::uint8_t rn     {};
+    std::uint8_t rd     {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return
+            FixedBits              |
+            SF::encode(sf)         |
+            RM::encode(rm)         |
+            OPCODE::encode(opcode) |
+            RN::encode(rn)         |
+            RD::encode(rd);
+    }
+};
+
 }
 }
 

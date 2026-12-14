@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <cstddef>
 #include <variant>
+#include <limits>
+
+#include "../../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace arm64 {
@@ -136,8 +139,45 @@ struct MemoryOperand {
     bool isValid(void) const noexcept;
 };
 
+struct GuestMemoryOperand {
+    RegisterOperand address;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestRegisterOperand {
+    GuestRegisterId id;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
 struct ImmediateOperand {
     std::uint64_t value;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestBranchTargetOperand {
+    struct ImmediateTarget {
+        // Absolute guest address in the indicated width.
+        std::uint64_t address;
+        RegisterWidth width;
+    };
+
+    std::variant<ImmediateTarget, RegisterOperand> target;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestSyscallOperand {
+    // A guest syscall exit pending control-flow lowering.
+    std::uint64_t instructionPC;
+    std::uint64_t resumePC;
+    RegisterWidth width;
 
     [[nodiscard]]
     bool isValid(void) const noexcept;
@@ -175,7 +215,11 @@ using Operand = std::variant<
     ShiftedRegisterOperand,
     ExtendedRegisterOperand,
     MemoryOperand,
-    ConditionOperand
+    ConditionOperand,
+    GuestMemoryOperand,
+    GuestRegisterOperand,
+    GuestBranchTargetOperand,
+    GuestSyscallOperand
 >;
 
 [[nodiscard]]

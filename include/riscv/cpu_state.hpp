@@ -1,75 +1,123 @@
-#ifndef IR_RISCV_CPU_STATE_HPP
-#define IR_RISCV_CPU_STATE_HPP
+#ifndef RISCV_CPU_STATE_HPP
+#define RISCV_CPU_STATE_HPP
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
 
+#include "../cpu_state.hpp"
+
 namespace xmyrarm {
 namespace riscv {
 
-struct RV32ICPUState {
+class RV32ICPUState final : public CPUState {
+public:
     static constexpr std::size_t GPR_COUNT    = 32;
     static constexpr std::size_t GPR_REG_ZERO = 0;
 
-    std::uint32_t gpr[GPR_COUNT]{};
-    std::uint32_t pc{};
-
-
-    using ReadRegisterResult = std::optional<std::uint32_t>;
-
     [[nodiscard]]
     ReadRegisterResult
-    readRegister(std::uint8_t index) const noexcept {
+    readRegister(
+        GuestRegisterId index
+    ) const noexcept override {
         if (index >= GPR_COUNT) {
             return std::nullopt;
         }
-        return index == GPR_REG_ZERO ? 0 : gpr[index];
-    }
 
-    enum class WriteRegisterResult {
-        OK,
-        ERROR
-    };
+        return index == GPR_REG_ZERO
+            ? 0
+            : storage_.gpr[index];
+    }
 
     [[nodiscard]]
     WriteRegisterResult
     writeRegister(
-        std::uint8_t  index,
-        std::uint32_t value
-    ) noexcept {
+        GuestRegisterId index,
+        RegisterValue   value
+    ) noexcept override {
         if (index >= GPR_COUNT) {
             return WriteRegisterResult::ERROR;
         }
 
         if (index != GPR_REG_ZERO) {
-            gpr[index] = value;
+            storage_.gpr[index] =
+                static_cast<std::uint32_t>(value);
         }
 
         return WriteRegisterResult::OK;
     }
 
     [[nodiscard]]
-    static constexpr std::optional<std::size_t>
-    getRegisterOffset(std::uint8_t index) noexcept {
+    std::size_t
+    getRegisterCount(void) const noexcept override {
+        return GPR_COUNT;
+    }
+
+    [[nodiscard]]
+    std::optional<GuestRegisterInfo>
+    getRegisterInfo(GuestRegisterId index) const noexcept override {
         if (index >= GPR_COUNT) {
             return std::nullopt;
         }
 
-        return offsetof(RV32ICPUState, gpr) +
+        return GuestRegisterInfo{32, index == GPR_REG_ZERO};
+    }
+
+    [[nodiscard]]
+    std::optional<std::size_t>
+    getRegisterOffset(
+        GuestRegisterId index
+    ) const noexcept override {
+        if (index >= GPR_COUNT) {
+            return std::nullopt;
+        }
+
+        return offsetof(Storage, gpr) +
                index * sizeof(std::uint32_t);
     }
 
     [[nodiscard]]
-    static constexpr std::size_t
-    getPCOffset(void) noexcept {
-        return offsetof(RV32ICPUState, pc);
+    RegisterValue
+    getPC(void) const noexcept override {
+        return storage_.pc;
     }
-};
 
-static_assert(std::is_standard_layout_v<RV32ICPUState>);
-static_assert(std::is_trivially_copyable_v<RV32ICPUState>);
+    void setPC(
+        RegisterValue value
+    ) noexcept override {
+        storage_.pc = static_cast<std::uint32_t>(value);
+    }
+
+    [[nodiscard]]
+    std::size_t
+    getPCOffset(void) const noexcept override {
+        return offsetof(Storage, pc);
+    }
+
+    [[nodiscard]]
+    void*
+    data(void) noexcept override {
+        return &storage_;
+    }
+
+    [[nodiscard]]
+    const void*
+    data(void) const noexcept override {
+        return &storage_;
+    }
+
+private:
+    struct Storage {
+        std::uint32_t gpr[GPR_COUNT]{};
+        std::uint32_t pc{};
+    };
+
+    static_assert(std::is_standard_layout_v<Storage>);
+    static_assert(std::is_trivially_copyable_v<Storage>);
+
+    Storage storage_;
+};
 
 }
 }

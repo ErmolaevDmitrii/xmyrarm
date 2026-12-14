@@ -677,6 +677,11 @@ ARM64Instruction::validateMemory() const noexcept {
         return fail(ValidationError::InvalidMemoryOperand);
     }
 
+    if (layout_ == OperandLayout::REG_GUEST_MEM ||
+        layout_ == OperandLayout::REG_GUEST_REG) {
+        return {};
+    }
+
     if (layout_ == OperandLayout::REG_IMM) {
         if (opcode_ != InstructionOpcode::LDR) {
             return fail(ValidationError::InvalidOperandLayout);
@@ -735,27 +740,40 @@ ARM64Instruction::validateMemory() const noexcept {
 
 ValidationResult
 ARM64Instruction::validateDirectBranch(void) const noexcept {
-    if (opcode_ == InstructionOpcode::B_COND) {
+    const bool conditional = (opcode_ == InstructionOpcode::B_COND);
+    if (conditional) {
         const auto& condition = std::get<ConditionOperand>(operands_[0]);
 
         if (static_cast<unsigned>(condition.code) > 15) {
             return fail(ValidationError::InvalidCondition);
         }
-
-        return validatePCRelativeOffset(
-            std::get<ImmediateOperand>(operands_[1]).value,
-            19
-        );
     }
+
+    const auto& target = operands_[conditional ? 1 : 0];
+    if (const auto* guest = std::get_if<GuestBranchTargetOperand>(&target)) {
+        if (!std::holds_alternative<GuestBranchTargetOperand::ImmediateTarget>(
+                guest->target)) {
+            return fail(ValidationError::InvalidOperandLayout);
+        }
+        return {};
+    }
+
     return validatePCRelativeOffset(
-        std::get<ImmediateOperand>(operands_[0]).value,
-        26
+        std::get<ImmediateOperand>(target).value,
+        conditional ? 19 : 26
     );
 }
 
 ValidationResult
 ARM64Instruction::validateIndirectBranch(void) const noexcept {
-    if (layout_ == OperandLayout::NONE) {
+    if (layout_ == OperandLayout::NONE || layout_ == OperandLayout::GUEST_SYSCALL) {
+        return {};
+    }
+
+    if (const auto* guest = std::get_if<GuestBranchTargetOperand>(&operands_[0])) {
+        if (!std::holds_alternative<RegisterOperand>(guest->target)) {
+            return fail(ValidationError::InvalidOperandLayout);
+        }
         return {};
     }
 

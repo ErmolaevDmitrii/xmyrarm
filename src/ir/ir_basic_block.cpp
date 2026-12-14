@@ -5,11 +5,16 @@ namespace ir {
 
 using IRInstructionPtr = IRBasicBlock::IRInstructionPtr;
 
-void
+bool
 IRBasicBlock::append(IRInstructionPtr instruction) {
+    if (isTerminated()) {
+        return false;
+    }
+
     instructions_.push_back(
         std::move(instruction)
     );
+    return true;
 }
 
 std::span<const IRInstructionPtr>
@@ -49,7 +54,8 @@ IRBasicBlock::isEmpty(void) const noexcept {
 
 bool
 IRBasicBlock::isTerminated(void) const noexcept {
-    return !instructions_.empty() && instructions_.back()->isTerminator();
+    return !instructions_.empty() && instructions_.back() &&
+           instructions_.back()->isTerminator();
 }
 
 }

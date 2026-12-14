@@ -104,6 +104,7 @@ RV32IIRLifter::lift(
             return liftBgeu(*rvInstr, guestInstructionPC, builder);
         // Upper immediate operations (U-type)
         case InstructionOpcode::LUI:
+            return liftLui(*rvInstr, builder);
         case InstructionOpcode::AUIPC:
             return std::unexpected(
                 IRLiftError::InstructionNotImplemented
@@ -120,6 +121,7 @@ RV32IIRLifter::lift(
             );
         // System instructions (I-type)
         case InstructionOpcode::ECALL:
+            return liftEcall(*rvInstr, guestInstructionPC, builder);
         case InstructionOpcode::EBREAK:
             return std::unexpected(
                 IRLiftError::InstructionNotImplemented
@@ -2142,6 +2144,40 @@ RV32IIRLifter::liftBgeu(
         rhs
     );
 
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftLui(
+    const RV32IInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    const auto& operands = instruction.operands;
+    if (!operands.imm || !operands.rd || *operands.rd > 31) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    if (*operands.rd == 0) {
+        return {};
+    }
+
+    const auto value = builder.createImmediate(IRType::U32, operands.imm->u32);
+    WriteRegister(*operands.rd, builder.emitLoadImmediate(value), builder);
+    return {};
+}
+
+IRLiftResult
+RV32IIRLifter::liftEcall(
+    const RV32IInstruction& instruction,
+    const std::uint64_t&    guestInstructionPC,
+    IRBlockBuilder&         builder
+) {
+    const auto instructionPC = static_cast<std::uint32_t>(guestInstructionPC);
+    const auto resumePC = static_cast<std::uint32_t>(guestInstructionPC + instruction.size());
+    builder.emitEnvironmentCall(
+        builder.createImmediate(IRType::U32, instructionPC),
+        builder.createImmediate(IRType::U32, resumePC)
+    );
     return {};
 }
 

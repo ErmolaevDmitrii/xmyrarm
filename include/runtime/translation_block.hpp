@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "block_exit_reason.hpp"
+#include "../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace runtime {
@@ -47,8 +48,8 @@ public:
     }
 
     [[nodiscard]]
-    BlockExitReason execute(void* cpu_state) const {
-        return entry_(cpu_state);
+    BlockExitReason execute(CPUState& cpu_state) const {
+        return entry_(cpu_state.data());
     }
 
 private:

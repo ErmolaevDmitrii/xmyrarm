@@ -358,5 +358,123 @@ ARM64InstructionSelector::selectLogical(
     return {};
 }
 
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectShift(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    using ir::ShiftDirection;
+    using ir::ShiftType;
+    using ir::IRShiftInstruction;
+
+    const auto& shift =
+        static_cast<const IRShiftInstruction&>(
+            instruction
+        );
+
+    const auto params = shift.getParameters();
+
+    InstructionOpcode opcode;
+
+    switch (params.direction) {
+        case ShiftDirection::LEFT:
+            opcode = InstructionOpcode::LSL;
+            break;
+
+        case ShiftDirection::RIGHT:
+            switch (params.type) {
+                case ShiftType::LOGICAL:
+                    opcode = InstructionOpcode::LSR;
+                    break;
+
+                case ShiftType::ARITHMETIC:
+                    opcode = InstructionOpcode::ASR;
+                    break;
+
+                default:
+                    return std::unexpected(
+                        InstructionSelectionError::UnsupportedOperation
+                    );
+            }
+            break;
+
+        default:
+            return std::unexpected(
+                InstructionSelectionError::UnsupportedOperation
+            );
+    }
+
+    const auto sources     = shift.getSources();
+    const auto destination = shift.getDestination();
+
+    if (sources.size() != 2 ||
+        !destination.has_value()) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto width = selectRegisterWidth(destination->type);
+    if (!width) {
+        return std::unexpected(width.error());
+    }
+
+    const auto* immediate = std::get_if<ir::IRImmediate>(&sources[1]);
+    if (immediate && immediate->value >= static_cast<unsigned>(*width)) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidImmediate
+        );
+    }
+
+    const auto rn = selectSource(sources[0], block);
+    if (!rn) {
+        return std::unexpected(rn.error());
+    }
+
+    if (rn->width != *width) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandWidth
+        );
+    }
+
+    Operand amount;
+    if (immediate) {
+        amount = ImmediateOperand{
+            immediate->value
+        };
+    } else {
+        const auto rm = selectSource(sources[1], block);
+        if (!rm) {
+            return std::unexpected(rm.error());
+        }
+
+        if (rm->width != *width) {
+            return std::unexpected(
+                InstructionSelectionError::InvalidOperandWidth
+            );
+        }
+
+        amount = *rm;
+    }
+
+    const auto rd = defineSSAValue(destination->id, *width, block);
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    block.append(
+        ARM64Instruction {
+            opcode,
+            {
+                *rd,
+                *rn,
+                amount
+            }
+        }
+    );
+
+    return {};
+}
+
 }
 }

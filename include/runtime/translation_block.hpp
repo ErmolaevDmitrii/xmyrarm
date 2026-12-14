@@ -11,7 +11,8 @@ namespace xmyrarm {
 namespace runtime {
 
 using TranslationBlockEntry = BlockExitReason (*)(
-    void* cpuState
+    void*         cpuState,
+    std::uint8_t* guestMemory
 );
 
 class TranslationBlock final {
@@ -48,8 +49,14 @@ public:
     }
 
     [[nodiscard]]
-    BlockExitReason execute(CPUState& cpu_state) const {
-        return entry_(cpu_state.data());
+    BlockExitReason execute(
+        CPUState&     cpu_state,
+        std::uint8_t* guestMemory
+    ) const {
+        return entry_(
+            cpu_state.data(),
+            guestMemory
+        );
     }
 
 private:

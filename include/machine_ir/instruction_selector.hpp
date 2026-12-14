@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "machine_ir_block.hpp"
+#include "../cpu_state.hpp"
 #include "../ir/ir_basic_block.hpp"
 
 namespace xmyrarm {
@@ -33,7 +34,10 @@ public:
 
     [[nodiscard]]
     virtual InstructionSelectionResult
-    select(const ir::IRBasicBlock& block) = 0;
+    select(
+        const ir::IRBasicBlock& block,
+        const CPUState&         cpuState
+    ) = 0;
 };
 
 }

@@ -476,5 +476,41 @@ ARM64InstructionSelector::selectShift(
     return {};
 }
 
+ARM64InstructionSelector::MemorySelectionResult
+ARM64InstructionSelector::createGuestRegisterMemoryOperand(
+    const GuestRegisterId& registerId,
+    const CPUState&        cpuState
+) const noexcept {
+    const auto offset = cpuState.getRegisterOffset(
+        registerId
+    );
+
+    if (!offset) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperand
+        );
+    }
+
+    if (!std::in_range<std::int64_t>(*offset)) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidImmediate
+        );
+    }
+
+    return MemoryOperand {
+        .base = RegisterOperand{
+            PhysicalRegister {
+                .id   = 0,
+                .type = RegisterType::GPR
+            },
+            RegisterWidth::X
+        },
+        .offset = ImmediateMemoryOffsetOperand {
+            .value = static_cast<std::int64_t>(*offset),
+            .mode  = AddressingMode::Offset
+        }
+    };
+}
+
 }
 }

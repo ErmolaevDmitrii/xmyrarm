@@ -3,6 +3,7 @@
 
 #include <expected>
 #include <unordered_map>
+#include <utility>
 
 #include "../../machine_ir/machine_ir_block.hpp"
 #include "../../machine_ir/instruction_selector.hpp"
@@ -10,6 +11,7 @@
 #include "../../ir/ir_instruction.hpp"
 #include "../instruction.hpp"
 #include "machine_ir_block.hpp"
+#include "../../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace arm64 {
@@ -28,7 +30,10 @@ public:
 
     [[nodiscard]]
     InstructionSelectionResult
-    select(const ir::IRBasicBlock& block) override;
+    select(
+        const ir::IRBasicBlock& block,
+        const CPUState&         cpuState
+    ) override;
 
 private:
     [[nodiscard]]
@@ -86,6 +91,18 @@ private:
         const IRInstruction& instruction,
         ARM64MachineIRBlock& block
     );
+
+    using MemorySelectionResult = std::expected<
+        MemoryOperand,
+        InstructionSelectionError
+    >;
+
+    [[nodiscard]]
+    MemorySelectionResult
+    createGuestRegisterMemoryOperand(
+        const GuestRegisterId& registerId,
+        const CPUState&        cpuState
+    ) const noexcept;
 
     using RegisterSelectionResult = std::expected<
         RegisterOperand,

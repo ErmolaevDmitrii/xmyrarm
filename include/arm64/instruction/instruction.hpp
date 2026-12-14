@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <span>
 #include <expected>
+#include  <utility>
 
 #include "../../instruction.hpp"
 #include "instruction_operand.hpp"
@@ -41,6 +42,30 @@ public:
         operands_ (operands),
         layout_   (getOperandLayout(operands_))
     {}
+
+    ARM64Instruction(const ARM64Instruction&) = default;
+    ARM64Instruction& operator=(const ARM64Instruction&) = default;
+
+    ARM64Instruction(ARM64Instruction&& other) noexcept
+    : opcode_   (other.opcode_),
+      operands_ (std::move(other.operands_)),
+      layout_   (std::exchange(
+                    other.layout_,
+                    OperandLayout::INVALID)
+                )
+    {}
+
+    ARM64Instruction& operator=(ARM64Instruction&& other) noexcept {
+        if (this != &other) {
+            opcode_   = other.opcode_;
+            operands_ = std::move(other.operands_);
+            layout_   = std::exchange(
+                other.layout_,
+                OperandLayout::INVALID
+            );
+        }
+        return *this;
+    }
 
     [[nodiscard]]
     Architecture architecture() const noexcept override {

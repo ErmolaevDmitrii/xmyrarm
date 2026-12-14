@@ -196,5 +196,84 @@ ARM64InstructionSelector::materializeImmediate(
     return rd;
 }
 
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectArithmetics(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    using ir::ArithmeticOp;
+    using ir::IRArithmeticInstruction;
+
+    const auto& arithmetic =
+        static_cast<const IRArithmeticInstruction&>(
+            instruction
+        );
+
+    InstructionOpcode opcode;
+
+    switch (arithmetic.getOperation()) {
+        case ArithmeticOp::ADD:
+            opcode = InstructionOpcode::ADD;
+            break;
+
+        case ArithmeticOp::SUB:
+            opcode = InstructionOpcode::SUB;
+            break;
+
+        default:
+            return std::unexpected(
+                InstructionSelectionError::UnsupportedInstruction
+            );
+    }
+
+    const auto& sources      = arithmetic.getSources();
+    const auto& destination = arithmetic.getDestination();
+
+    if (sources.size() != 2 ||
+        !destination) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    auto rn = selectSource(sources[0], block);
+
+    if (!rn) {
+        return std::unexpected(rn.error());
+    }
+
+    auto rm = selectSource(sources[1], block);
+
+    if (!rm) {
+        return std::unexpected(rm.error());
+    }
+
+    auto rd = selectDestination(*destination, block);
+
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    if (rd->width != rn->width ||
+        rd->width != rm->width) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandWidth
+        );
+    }
+
+    block.append(
+        ARM64Instruction {
+            opcode,
+            {
+                *rd,
+                *rn,
+                *rm
+            }
+        }
+    );
+
+    return {};
+}
+
 }
 }

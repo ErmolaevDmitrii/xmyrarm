@@ -12,12 +12,14 @@ namespace xmyrarm {
 enum class InstructionSelectionError {
     UnsupportedInstruction,
     UnsupportedType,
+    UnsupportedOperation,
     InvalidOperand,
     InvalidImmediate,
-    UndefinedVirtualRegister,
-    DuplicateSSAValue,
-    UndefinedSSAValue,
     InvalidOperandWidth,
+    InvalidOperandsLayout,
+    DuplicateSSAValue,
+    UndefinedVirtualRegister,
+    UndefinedSSAValue,
 };
 
 using InstructionSelectionResult = std::expected<

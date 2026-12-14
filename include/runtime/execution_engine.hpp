@@ -9,6 +9,7 @@
 #include "translation_cache.hpp"
 #include "translator.hpp"
 #include "guest_memory.hpp"
+#include "syscall_handler.hpp"
 #include "../cpu_state.hpp"
 
 namespace xmyrarm {
@@ -16,7 +17,8 @@ namespace runtime {
 
 enum class ExecutionErrorCode : std::uint8_t {
     TranslationFailed,
-    InvalidTranslationBlock
+    InvalidTranslationBlock,
+    UnexpectedBlockExit
 };
 
 struct ExecutionError {
@@ -32,9 +34,14 @@ using ExecutionResult = std::expected<
     ExecutionError
 >;
 
+using ProgramExecutionResult = std::expected<
+    std::uint32_t,
+    ExecutionError
+>;
+
 class ExecutionEngine final {
 public:
-    ExecutionEngine::ExecutionEngine(
+    explicit ExecutionEngine(
         Translator&  translator,
         GuestMemory& memory
     ) noexcept :
@@ -53,6 +60,11 @@ public:
     );
 
     [[nodiscard]]
+    ProgramExecutionResult runProgram(
+        CPUState& cpuState
+    );
+
+    [[nodiscard]]
     const TranslationCache& getCache(void) const noexcept {
         return cache_;
     }
@@ -61,6 +73,7 @@ private:
     Translator&      translator_;
     GuestMemory&     memory_;
     TranslationCache cache_;
+    SyscallHandler   syscallHandler_;
 };
 
 }

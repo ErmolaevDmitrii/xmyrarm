@@ -18,7 +18,9 @@ add_executable(xmyrarm
     src/arm64/machine_ir/machine_ir_pass_manager.cpp
     src/arm64/machine_ir/register_liveness_pass.cpp
     src/arm64/machine_ir/register_allocation_pass.cpp
+    src/arm64/machine_ir/block_exit_lowering_pass.cpp
     src/arm64/machine_ir/verify_encodable_pass.cpp
+    src/arm64/machine_ir/memory_lowering_pass.cpp
     src/macos/memory_allocator.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp

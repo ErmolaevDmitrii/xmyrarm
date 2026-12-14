@@ -5,6 +5,8 @@
 #include <initializer_list>
 #include <span>
 #include <expected>
+#include <functional>
+#include <optional>
 #include  <utility>
 
 #include "../../instruction.hpp"
@@ -68,6 +70,20 @@ public:
     }
 
     [[nodiscard]]
+    std::span<const Operand>
+    getOperands(void) const & noexcept {
+        return operands_;
+    }
+
+    std::span<const Operand>
+    getOperands(void) const && = delete;
+
+    [[nodiscard]]
+    std::optional<ARM64Instruction> withAllocatedRegisters(
+        const std::function<std::optional<PhysicalRegister>(VirtualRegister)>& lookup
+    ) const;
+
+    [[nodiscard]]
     Architecture architecture() const noexcept override {
         return Architecture::arm64;
     }
@@ -81,12 +97,6 @@ public:
     InstructionOpcode
     getOpcode(void) const noexcept {
         return opcode_;
-    }
-
-    [[nodiscard]]
-    std::span<const Operand>
-    getOperands(void) const noexcept {
-        return operands_;
     }
 
     [[nodiscard]]

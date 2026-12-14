@@ -5,6 +5,9 @@
 #include <initializer_list>
 #include <span>
 #include <expected>
+#include <functional>
+#include <optional>
+#include  <utility>
 
 #include "../../instruction.hpp"
 #include "instruction_operand.hpp"
@@ -42,6 +45,44 @@ public:
         layout_   (getOperandLayout(operands_))
     {}
 
+    ARM64Instruction(const ARM64Instruction&) = default;
+    ARM64Instruction& operator=(const ARM64Instruction&) = default;
+
+    ARM64Instruction(ARM64Instruction&& other) noexcept
+    : opcode_   (other.opcode_),
+      operands_ (std::move(other.operands_)),
+      layout_   (std::exchange(
+                    other.layout_,
+                    OperandLayout::INVALID)
+                )
+    {}
+
+    ARM64Instruction& operator=(ARM64Instruction&& other) noexcept {
+        if (this != &other) {
+            opcode_   = other.opcode_;
+            operands_ = std::move(other.operands_);
+            layout_   = std::exchange(
+                other.layout_,
+                OperandLayout::INVALID
+            );
+        }
+        return *this;
+    }
+
+    [[nodiscard]]
+    std::span<const Operand>
+    getOperands(void) const & noexcept {
+        return operands_;
+    }
+
+    std::span<const Operand>
+    getOperands(void) const && = delete;
+
+    [[nodiscard]]
+    std::optional<ARM64Instruction> withAllocatedRegisters(
+        const std::function<std::optional<PhysicalRegister>(VirtualRegister)>& lookup
+    ) const;
+
     [[nodiscard]]
     Architecture architecture() const noexcept override {
         return Architecture::arm64;
@@ -56,12 +97,6 @@ public:
     InstructionOpcode
     getOpcode(void) const noexcept {
         return opcode_;
-    }
-
-    [[nodiscard]]
-    std::span<const Operand>
-    getOperands(void) const noexcept {
-        return operands_;
     }
 
     [[nodiscard]]

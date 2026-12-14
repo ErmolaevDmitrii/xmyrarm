@@ -22,7 +22,8 @@ public:
           guestBlockSize_ (0)
         {}
 
-    void append(IRInstructionPtr instruction);
+    // Returns false if the block already ends with a terminator.
+    bool append(IRInstructionPtr instruction);
 
     std::span<const IRInstructionPtr>
     getInstructions(void) const;

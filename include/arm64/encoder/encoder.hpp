@@ -2,6 +2,7 @@
 #define ARM64_ENCODER_HPP
 
 #include <array>
+#include <optional>
 
 #include "../../encoder.hpp"
 #include "../instruction.hpp"
@@ -66,6 +67,17 @@ private:
     EncodeResult encodeSystem(
         const ARM64Instruction& instruction
     ) const;
+
+    [[nodiscard]]
+    static std::optional<std::uint8_t>
+    getRegisterID(const RegisterOperand& reg) {
+        if (reg.isVirtualRegister()) {
+            return std::nullopt;
+        }
+
+        const auto& phys = std::get<PhysicalRegister>(reg.reg);
+        return phys.id;
+    }
 
     [[nodiscard]]
     static const std::vector<std::uint8_t>

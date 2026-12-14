@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <cstddef>
 #include <variant>
+#include <limits>
+
+#include "../../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace arm64 {
@@ -14,13 +17,22 @@ enum class RegisterType : std::uint8_t {
     ZR   // Zero register
 };
 
-struct Register {
+struct VirtualRegister {
+    std::uint32_t id;
+};
+
+struct PhysicalRegister {
     std::uint8_t id;
     RegisterType type;
 
     [[nodiscard]]
     bool isValid(void) const noexcept;
 };
+
+using Register = std::variant<
+    VirtualRegister,
+    PhysicalRegister
+>;
 
 enum class RegisterWidth : std::uint8_t {
     W = 32, // 32 bits
@@ -33,6 +45,34 @@ struct RegisterOperand {
 
     [[nodiscard]]
     bool isValid(void) const noexcept;
+
+    [[nodiscard]]
+    inline bool isPhysicalRegister(void) const noexcept {
+        return std::holds_alternative<PhysicalRegister>(reg);
+    }
+
+    [[nodiscard]]
+    inline bool isVirtualRegister(void) const noexcept {
+        return std::holds_alternative<VirtualRegister>(reg);
+    }
+
+    [[nodiscard]]
+    inline RegisterType getRegisterType(void) const noexcept {
+        if (const auto* phys = std::get_if<PhysicalRegister>(&reg)) {
+            return phys->type;
+        }
+
+        return RegisterType::GPR;
+    }
+
+    std::uint32_t getRegisterID(void) const noexcept {
+        if (const auto* phys = std::get_if<PhysicalRegister>(&reg)) {
+            return static_cast<uint32_t>(phys->id);
+        }
+
+        const auto& virt = std::get<VirtualRegister>(reg);
+        return virt.id;
+    }
 };
 
 enum class ShiftedRegisterType : std::uint8_t {
@@ -92,8 +132,22 @@ using MemoryOffsetOperand = std::variant<
 >;
 
 struct MemoryOperand {
-    Register            base;
+    RegisterOperand     base;
     MemoryOffsetOperand offset;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestMemoryOperand {
+    RegisterOperand address;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestRegisterOperand {
+    GuestRegisterId id;
 
     [[nodiscard]]
     bool isValid(void) const noexcept;
@@ -101,6 +155,29 @@ struct MemoryOperand {
 
 struct ImmediateOperand {
     std::uint64_t value;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestBranchTargetOperand {
+    struct ImmediateTarget {
+        // Absolute guest address in the indicated width.
+        std::uint64_t address;
+        RegisterWidth width;
+    };
+
+    std::variant<ImmediateTarget, RegisterOperand> target;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestSyscallOperand {
+    // A guest syscall exit pending control-flow lowering.
+    std::uint64_t instructionPC;
+    std::uint64_t resumePC;
+    RegisterWidth width;
 
     [[nodiscard]]
     bool isValid(void) const noexcept;
@@ -138,7 +215,11 @@ using Operand = std::variant<
     ShiftedRegisterOperand,
     ExtendedRegisterOperand,
     MemoryOperand,
-    ConditionOperand
+    ConditionOperand,
+    GuestMemoryOperand,
+    GuestRegisterOperand,
+    GuestBranchTargetOperand,
+    GuestSyscallOperand
 >;
 
 [[nodiscard]]

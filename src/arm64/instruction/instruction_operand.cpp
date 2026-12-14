@@ -4,7 +4,7 @@ namespace xmyrarm {
 namespace arm64 {
 
 bool
-Register::isValid(void) const noexcept {
+PhysicalRegister::isValid(void) const noexcept {
     switch (type)
     {
     case RegisterType::GPR:
@@ -19,15 +19,22 @@ Register::isValid(void) const noexcept {
 
 bool
 RegisterOperand::isValid(void) const noexcept {
-    return reg.isValid() &&
-            (width == RegisterWidth::W ||
-             width == RegisterWidth::X);
+    if (width != RegisterWidth::W &&
+        width != RegisterWidth::X) {
+        return false;
+    }
+
+    if (const auto* phys = std::get_if<PhysicalRegister>(&reg)) {
+        return phys->isValid();
+    }
+
+    return isVirtualRegister();
 }
 
 bool
 ShiftedRegisterOperand::isValid() const noexcept {
     return reg.isValid() &&
-           reg.reg.type != RegisterType::SP &&
+           reg.getRegisterType() != RegisterType::SP &&
            static_cast<std::uint8_t>(shiftType) <= 3 &&
            shamt < static_cast<std::uint8_t>(reg.width);
 }
@@ -35,7 +42,7 @@ ShiftedRegisterOperand::isValid() const noexcept {
 bool
 ExtendedRegisterOperand::isValid(void) const noexcept {
     if (!reg.isValid() ||
-        reg.reg.type == RegisterType::SP ||
+        reg.getRegisterType() == RegisterType::SP ||
         shamt > 4) {
         return false;
     }
@@ -67,7 +74,8 @@ ImmediateMemoryOffsetOperand::isValid() const noexcept {
 bool
 MemoryOperand::isValid(void) const noexcept {
     if (!base.isValid() ||
-        base.type == RegisterType::ZR) {
+        base.getRegisterType() == RegisterType::ZR ||
+        base.width != RegisterWidth::X) {
         return false;
     }
 
@@ -109,8 +117,43 @@ MemoryOperand::isValid(void) const noexcept {
 }
 
 bool
+GuestMemoryOperand::isValid(void) const noexcept {
+    return address.isValid();
+}
+
+bool
+GuestRegisterOperand::isValid(void) const noexcept {
+    return true;
+}
+
+bool
 ImmediateOperand::isValid(void) const noexcept {
     return true;
+}
+
+[[nodiscard]]
+static constexpr bool isValidGuestAddress(
+    std::uint64_t address,
+    RegisterWidth width
+) noexcept {
+    return width == RegisterWidth::X ||
+           (width == RegisterWidth::W &&
+            address <= std::numeric_limits<std::uint32_t>::max());
+}
+
+bool
+GuestBranchTargetOperand::isValid(void) const noexcept {
+    if (const auto* immediate = std::get_if<ImmediateTarget>(&target)) {
+        return isValidGuestAddress(immediate->address, immediate->width);
+    }
+    const auto* reg = std::get_if<RegisterOperand>(&target);
+    return reg && reg->isValid();
+}
+
+bool
+GuestSyscallOperand::isValid(void) const noexcept {
+    return isValidGuestAddress(instructionPC, width) &&
+           isValidGuestAddress(resumePC, width);
 }
 
 bool ConditionOperand::isValid() const noexcept {

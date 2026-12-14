@@ -198,6 +198,17 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftLui(
+        const RV32IInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftEcall(
+        const RV32IInstruction& instruction,
+        const std::uint64_t&    guestInstructionPC,
+        IRBlockBuilder&         builder
+    );
+
     IRLiftResult liftJal(
         const RV32IInstruction& instruction,
         const std::uint64_t&    guestInstructionPC,

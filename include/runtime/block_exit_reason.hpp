@@ -7,10 +7,12 @@ namespace xmyrarm {
 namespace runtime {
 
 enum class BlockExitReason : std::uint32_t {
-    Continue   = 0,
-    Syscall    = 1,
-    BreakPoint = 2,
-    Exception  = 3
+    Continue = 0,
+    Syscall,
+    Breakpoint,
+    MemoryFault,
+    IllegalInstruction,
+    InstructionAddressMisaligned
 };
 
 }

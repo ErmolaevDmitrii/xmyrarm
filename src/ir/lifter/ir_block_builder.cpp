@@ -172,11 +172,24 @@ IRBlockBuilder::emitJump(
 }
 
 void
-IRBlockBuilder::emit(IRInstructionPtr instruction) {
-    assert(!isTerminated());
+IRBlockBuilder::emitEnvironmentCall(
+    IRImmediate instructionPC,
+    IRImmediate resumePC
+) {
+    emit(std::make_unique<IRSystemInstruction>(instructionPC, resumePC));
+}
 
-    block_.append(std::move(instruction));
-    return;
+IRValue
+IRBlockBuilder::emitLoadImmediate(IRImmediate value) {
+    IRValue dst = createValue(value.type);
+    emit(std::make_unique<IRSystemInstruction>(dst, value));
+    return dst;
+}
+
+void
+IRBlockBuilder::emit(IRInstructionPtr instruction) {
+    [[maybe_unused]] const bool appended = block_.append(std::move(instruction));
+    assert(appended);
 }
 
 }

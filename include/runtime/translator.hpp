@@ -99,6 +99,18 @@ private:
     MacOSMemoryAllocator&      memoryAllocator_;
 
     static constexpr std::size_t maxBlockInstructions_ = 32;
+
+    [[nodiscard]]
+    TranslationResult translateBlock(
+        std::uint64_t      guestPC,
+        const GuestMemory& memory,
+        std::size_t        maxInstructions
+    );
+
+    [[nodiscard]]
+    static bool isRegisterAllocationFailure(
+        const TranslationError& error
+    ) noexcept;
 };
 
 }

@@ -1,4 +1,6 @@
 #include "runtime/translator.hpp"
+#include "runtime/guest_memory.hpp"
+#include "ir/lifter/ir_block_builder.hpp"
 
 namespace xmyrarm {
 namespace runtime {
@@ -24,14 +26,51 @@ Translator::translate(
     std::uint64_t      guestPC,
     const GuestMemory& memory
 ) {
+    static_assert(maxBlockInstructions_ > 0);
+
+    std::size_t maxInstructions = maxBlockInstructions_;
+
+    while (true) {
+        auto result = translateBlock(
+            guestPC,
+            memory,
+            maxInstructions
+        );
+
+        if (result) {
+            return result;
+        }
+
+        if (!isRegisterAllocationFailure(result.error()) ||
+            maxInstructions == 1) {
+            return result;
+        }
+
+        maxInstructions /= 2;
+    }
+}
+
+bool
+Translator::isRegisterAllocationFailure(
+    const TranslationError& error
+) noexcept {
+    return error.code == TranslationErrorCode::MachineIRPassFailed &&
+           error.passError.has_value() &&
+           error.passError->code ==
+               arm64::PassErrorCode::RegisterPressureExceeded;
+}
+
+TranslationResult
+Translator::translateBlock(
+    std::uint64_t      guestPC,
+    const GuestMemory& memory,
+    std::size_t        maxInstructions
+) {
     using E = TranslationErrorCode;
     using ir::IRBasicBlock;
 
     constexpr std::size_t guestInstructionSize = 4;
     constexpr std::size_t codeAlignment = 4;
-
-
-    // 1. Validate guest PC.
 
     if (guestPC > std::numeric_limits<std::uint32_t>::max() ||
         guestPC % guestInstructionSize != 0) {
@@ -43,19 +82,14 @@ Translator::translate(
         );
     }
 
-
-    // 2. Create IR block and its builder.
-
     IRBasicBlock   irBlock(guestPC);
     IRBlockBuilder builder(irBlock);
 
     std::uint32_t pc =
         static_cast<std::uint32_t>(guestPC);
 
-    // 3. Fetch, decode and lift guest instructions.
-
     for (std::size_t index = 0;
-         index < maxBlockInstructions_;
+         index < maxInstructions;
          ++index) {
 
         auto bytesResult = memory.fetch(
@@ -116,9 +150,6 @@ Translator::translate(
         }
     }
 
-
-    // 4. Validate constructed IR block.
-
     const std::size_t guestSize =
         irBlock.getGuestBlockSize();
 
@@ -130,9 +161,6 @@ Translator::translate(
             }
         );
     }
-
-
-    // 5. Perform instruction selection.
 
     auto selectionResult =
         instructionSelector_.select(irBlock);
@@ -147,9 +175,9 @@ Translator::translate(
     }
 
     auto* machineBlock =
-    dynamic_cast<ARM64MachineIRBlock*>(
-        selectionResult->get()
-    );
+        dynamic_cast<ARM64MachineIRBlock*>(
+            selectionResult->get()
+        );
 
     if (machineBlock == nullptr) {
         return std::unexpected(
@@ -183,9 +211,6 @@ Translator::translate(
         );
     }
 
-
-    // 7. Encode Machine IR.
-
     auto encodingResult = encode(
         *machineBlock,
         guestPC
@@ -198,9 +223,6 @@ Translator::translate(
     }
 
     const auto& bytes = *encodingResult;
-
-
-    // 8. Store native code in JIT memory.
 
     auto allocationResult = memoryAllocator_.store(
         std::span<const std::uint8_t>{bytes},
@@ -229,9 +251,6 @@ Translator::translate(
             }
         );
     }
-
-
-    // 9. Return executable translation block.
 
     return TranslationBlock{
         guestPC,

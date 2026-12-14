@@ -609,5 +609,68 @@ ARM64InstructionSelector::selectReadRegister(
     return {};
 }
 
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectWriteRegister(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block,
+    const CPUState&      cpuState
+) {
+    using ir::IRWriteRegisterInstruction;
+
+    const auto& write =
+        static_cast<const IRWriteRegisterInstruction&>(
+            instruction
+        );
+
+    const auto destination = write.getDestinationGuestRegister();
+    const auto sources     = write.getSources();
+
+    if (sources.size() != 1) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto* source = std::get_if<ir::IRValue>(&sources.front());
+    const auto info = cpuState.getRegisterInfo(destination.id);
+    if (!source || !info) {
+        return std::unexpected(InstructionSelectionError::InvalidOperand);
+    }
+
+    const auto bits = info->bitWidth;
+    if ((bits != 32 && bits != 64) ||
+        irBitWidth(source->type) != bits ||
+        irBitWidth(destination.type) != bits) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
+    }
+
+    const auto rt = selectSource(sources.front(), block);
+    if (!rt) {
+        return std::unexpected(rt.error());
+    }
+
+    // A hardwired zero register discards writes.
+    if (info->readsAsZero) {
+        return {};
+    }
+
+    const auto memory = createGuestRegisterMemoryOperand(destination.id, cpuState);
+    if (!memory) {
+        return std::unexpected(memory.error());
+    }
+
+    block.append(
+        ARM64Instruction {
+            InstructionOpcode::STR,
+            {
+                *rt,
+                *memory
+            }
+        }
+    );
+
+    return {};
+}
+
 }
 }

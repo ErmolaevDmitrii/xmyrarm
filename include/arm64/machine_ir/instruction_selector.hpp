@@ -61,14 +61,16 @@ private:
     SelectionResult
     selectReadRegister(
         const IRInstruction& instruction,
-        ARM64MachineIRBlock& block
+        ARM64MachineIRBlock& block,
+        const CPUState&      cpuState
     );
 
     [[nodiscard]]
     SelectionResult
     selectWriteRegister(
         const IRInstruction& instruction,
-        ARM64MachineIRBlock& block
+        ARM64MachineIRBlock& block,
+        const CPUState&      cpuState
     );
 
     [[nodiscard]]

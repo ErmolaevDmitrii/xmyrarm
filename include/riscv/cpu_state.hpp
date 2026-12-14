@@ -55,6 +55,16 @@ public:
     }
 
     [[nodiscard]]
+    std::optional<GuestRegisterInfo>
+    getRegisterInfo(GuestRegisterId index) const noexcept override {
+        if (index >= GPR_COUNT) {
+            return std::nullopt;
+        }
+
+        return GuestRegisterInfo{32, index == GPR_REG_ZERO};
+    }
+
+    [[nodiscard]]
     std::optional<std::size_t>
     getRegisterOffset(
         GuestRegisterId index

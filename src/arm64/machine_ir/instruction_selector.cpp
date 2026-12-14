@@ -3,6 +3,38 @@
 namespace xmyrarm {
 namespace arm64 {
 
+[[nodiscard]]
+static constexpr unsigned irBitWidth(ir::IRType type) noexcept {
+    switch (type) {
+        case ir::IRType::I8:
+        case ir::IRType::U8:
+            return 8;
+        case ir::IRType::I16:
+        case ir::IRType::U16:
+            return 16;
+        case ir::IRType::I32:
+        case ir::IRType::U32:
+            return 32;
+        case ir::IRType::I64:
+        case ir::IRType::U64:
+            return 64;
+        default:
+            return 0;
+    }
+}
+
+std::expected<RegisterWidth, InstructionSelectionError>
+ARM64InstructionSelector::selectRegisterWidth(
+    const IRType& type
+) const noexcept {
+    const auto bits = irBitWidth(type);
+    if (bits == 0) {
+        return std::unexpected(InstructionSelectionError::UnsupportedType);
+    }
+
+    return bits == 64 ? RegisterWidth::X : RegisterWidth::W;
+}
+
 bool
 ARM64InstructionSelector::hasSSAValue(
     const IRValueId& id
@@ -510,6 +542,71 @@ ARM64InstructionSelector::createGuestRegisterMemoryOperand(
             .mode  = AddressingMode::Offset
         }
     };
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectReadRegister(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block,
+    const CPUState&      cpuState
+) {
+    using ir::IRReadRegisterInstruction;
+
+    const auto& read =
+        static_cast<const IRReadRegisterInstruction&>(
+            instruction
+        );
+
+    const auto source      = read.getSourceGuestRegister();
+    const auto destination = read.getDestination();
+
+    if (!destination) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto info = cpuState.getRegisterInfo(source.id);
+    if (!info) {
+        return std::unexpected(InstructionSelectionError::InvalidOperand);
+    }
+
+    const auto bits = info->bitWidth;
+    if ((bits != 32 && bits != 64) ||
+        irBitWidth(source.type) != bits ||
+        irBitWidth(destination->type) != bits) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
+    }
+
+    auto opcode = InstructionOpcode::MOVZ;
+    Operand operand = ImmediateOperand{0};
+    if (!info->readsAsZero) {
+        const auto memory = createGuestRegisterMemoryOperand(source.id, cpuState);
+        if (!memory) {
+            return std::unexpected(memory.error());
+        }
+
+        opcode = InstructionOpcode::LDR;
+        operand = *memory;
+    }
+
+    const auto width = static_cast<RegisterWidth>(bits);
+    const auto rd = defineSSAValue(destination->id, width, block);
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    block.append(
+        ARM64Instruction {
+            opcode,
+            {
+                *rd,
+                operand
+            }
+        }
+    );
+
+    return {};
 }
 
 }

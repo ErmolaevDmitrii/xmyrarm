@@ -9,6 +9,11 @@ namespace xmyrarm {
 
 using GuestRegisterId = std::uint64_t;
 
+struct GuestRegisterInfo {
+    unsigned bitWidth;
+    bool readsAsZero;
+};
+
 class CPUState {
 public:
     using RegisterValue = std::uint64_t;
@@ -37,6 +42,10 @@ public:
     [[nodiscard]]
     virtual std::size_t
     getRegisterCount() const noexcept = 0;
+
+    [[nodiscard]]
+    virtual std::optional<GuestRegisterInfo>
+    getRegisterInfo(GuestRegisterId index) const noexcept = 0;
 
     [[nodiscard]]
     virtual std::optional<std::size_t>

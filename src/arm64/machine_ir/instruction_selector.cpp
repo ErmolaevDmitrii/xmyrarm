@@ -85,6 +85,9 @@ ARM64InstructionSelector::select(const ir::IRBasicBlock& irBlock) {
             case ir::IRKind::Store:
                 result = selectStore(*instruction, *block);
                 break;
+            case ir::IRKind::Compare:
+                result = selectCompare(*instruction, *block);
+                break;
             case ir::IRKind::Branch:
                 result = selectBranch(*instruction, *block);
                 break;
@@ -580,40 +583,56 @@ ARM64InstructionSelector::selectShift(
 
 ARM64InstructionSelector::ConditionOperandSelectionResult
 ARM64InstructionSelector::selectCondition(
-    ir::BranchConditionFunction condition,
-    IRType                       lhsType,
-    IRType                       rhsType
+    ir::CompareOp    condition,
+    const IROperand& lhs,
+    const IROperand& rhs
 ) const noexcept {
-    using Function = ir::BranchConditionFunction;
+    using ir::CompareOp;
 
-    const auto bits = irBitWidth(lhsType);
-    if ((bits != 32 && bits != 64) || irBitWidth(rhsType) != bits) {
+    const auto lhsType = operandType(lhs);
+    const auto rhsType = operandType(rhs);
+    if (!lhsType || !rhsType) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperand
+        );
+    }
+
+    const auto bits = irBitWidth(*lhsType);
+    if ((bits != 32 && bits != 64) || irBitWidth(*rhsType) != bits) {
         return std::unexpected(
             InstructionSelectionError::InvalidOperandWidth
         );
     }
 
     if (lhsType != rhsType &&
-        condition != Function::EQUAL && condition != Function::NOTEQUAL) {
+        condition != CompareOp::EQUAL && condition != CompareOp::NOTEQUAL) {
         return std::unexpected(
             InstructionSelectionError::InvalidOperand
         );
     }
 
-    const bool isSigned = lhsType == IRType::I32 || lhsType == IRType::I64;
+    const bool isSigned = *lhsType == IRType::I32 || *lhsType == IRType::I64;
     switch (condition) {
-        case Function::EQUAL:
+        case CompareOp::EQUAL:
             return ConditionOperand{ConditionCode::EQ};
-        case Function::NOTEQUAL:
+        case CompareOp::NOTEQUAL:
             return ConditionOperand{ConditionCode::NE};
-        case Function::LESS:
-            return ConditionOperand{isSigned ? ConditionCode::LT : ConditionCode::CC};
-        case Function::LESSEQUAL:
-            return ConditionOperand{isSigned ? ConditionCode::LE : ConditionCode::LS};
-        case Function::GREATER:
-            return ConditionOperand{isSigned ? ConditionCode::GT : ConditionCode::HI};
-        case Function::GREATEREQUAL:
-            return ConditionOperand{isSigned ? ConditionCode::GE : ConditionCode::CS};
+        case CompareOp::LESS:
+            return ConditionOperand{
+                isSigned ? ConditionCode::LT : ConditionCode::CC
+            };
+        case CompareOp::LESSEQUAL:
+            return ConditionOperand{
+                isSigned ? ConditionCode::LE : ConditionCode::LS
+            };
+        case CompareOp::GREATER:
+            return ConditionOperand{
+                isSigned ? ConditionCode::GT : ConditionCode::HI
+            };
+        case CompareOp::GREATEREQUAL:
+            return ConditionOperand{
+                isSigned ? ConditionCode::GE : ConditionCode::CS
+            };
     }
 
     return std::unexpected(
@@ -677,15 +696,12 @@ ARM64InstructionSelector::selectBranch(
         );
     }
 
-    const auto lhsType = operandType(sources[0]);
-    const auto rhsType = operandType(sources[1]);
-    if (!lhsType || !rhsType) {
-        return std::unexpected(
-            InstructionSelectionError::InvalidOperand
-        );
-    }
+    const auto condition = selectCondition(
+        params.condition,
+        sources[0],
+        sources[1]
+    );
 
-    const auto condition = selectCondition(params.condition, *lhsType, *rhsType);
     if (!condition) {
         return std::unexpected(condition.error());
     }
@@ -982,7 +998,78 @@ ARM64InstructionSelector::selectStore(
     return {};
 }
 
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectCompare(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    using ir::IRCompareInstruction;
 
+    const auto& compare =
+        static_cast<const IRCompareInstruction&>(
+            instruction
+        );
+
+    const auto sources     = compare.getSources();
+    const auto destination = compare.getDestination();
+
+    if (sources.size() != 2 ||
+        !destination.has_value()) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto condition = selectCondition(
+        compare.getOperation(),
+        sources[0],
+        sources[1]
+    );
+
+    if (!condition) {
+        return std::unexpected(condition.error());
+    }
+
+    const auto rn = selectSource(sources[0], block);
+
+    if (!rn) {
+        return std::unexpected(rn.error());
+    }
+
+    const auto rm = selectSource(sources[1], block);
+
+    if (!rm) {
+        return std::unexpected(rm.error());
+    }
+
+    const auto rd = selectDestination(*destination, block);
+
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    block.append(
+        ARM64Instruction {
+            InstructionOpcode::CMP,
+            {
+                *rn,
+                *rm
+            }
+        }
+    );
+
+    block.append(
+        ARM64Instruction {
+            InstructionOpcode::CSET,
+            {
+                *rd,
+                *condition
+            }
+        }
+    );
+
+    return {};
+}
 
 }
 }

@@ -16,6 +16,15 @@ enum class IRType {
     I64, U64
 };
 
+enum class CompareOp {
+    EQUAL,
+    NOTEQUAL,
+    LESS,
+    LESSEQUAL,
+    GREATER,
+    GREATEREQUAL
+};
+
 struct IRValue {
     std::uint64_t id;
     IRType        type;

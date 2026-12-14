@@ -94,6 +94,13 @@ private:
         ARM64MachineIRBlock& block
     );
 
+    [[nodiscard]]
+    SelectionResult
+    selectCompare(
+        const IRInstruction& instruction,
+        ARM64MachineIRBlock& block
+    );
+
     using ConditionOperandSelectionResult = std::expected<
         ConditionOperand,
         InstructionSelectionError
@@ -102,9 +109,9 @@ private:
     [[nodiscard]]
     ConditionOperandSelectionResult
     selectCondition(
-        ir::BranchConditionFunction condition,
-        IRType                      lhsType,
-        IRType                      rhsType
+        ir::CompareOp    condition,
+        const IROperand& lhs,
+        const IROperand& rhs
     ) const noexcept;
 
     using GuestBranchTargetOperandSelectionResult = std::expected<

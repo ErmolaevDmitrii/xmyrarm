@@ -110,8 +110,12 @@ ARM64Encoder::encodeArithmetics(
     const bool sf = rd.width == RegisterWidth::X;
     const bool op = opcode == InstructionOpcode::SUB;
 
-    const auto rdEncoded = rd.reg.id;
-    const auto rnEncoded = rn.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    const auto rnEncoded = getRegisterID(rn);
+
+    if (!rdEncoded || !rnEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     switch (layout) {
         case OperandLayout::REG_REG_IMM: {
@@ -129,8 +133,8 @@ ARM64Encoder::encodeArithmetics(
                     .imm12 = static_cast<std::uint16_t>(
                         sh ? imm.value >> 12 : imm.value
                     ),
-                    .rn    = rnEncoded,
-                    .rd    = rdEncoded
+                    .rn    = *rnEncoded,
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -139,7 +143,10 @@ ARM64Encoder::encodeArithmetics(
             const auto& rm =
                 std::get<RegisterOperand>(operands[2]);
 
-            const auto rmEncoded = rm.reg.id;
+            const auto rmEncoded = getRegisterID(rm);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 AddSubShiftedRegisterLayout {
@@ -147,10 +154,10 @@ ARM64Encoder::encodeArithmetics(
                     .op    = op,
                     .s     = false,
                     .shift = 0,
-                    .rm    = rmEncoded,
+                    .rm    = *rmEncoded,
                     .imm6  = 0,
-                    .rn    = rnEncoded,
-                    .rd    = rdEncoded
+                    .rn    = *rnEncoded,
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -159,7 +166,10 @@ ARM64Encoder::encodeArithmetics(
             const auto& rm =
                 std::get<ShiftedRegisterOperand>(operands[2]);
 
-            const auto rmEncoded    = rm.reg.reg.id;
+            const auto rmEncoded = getRegisterID(rm.reg);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 AddSubShiftedRegisterLayout {
@@ -167,10 +177,10 @@ ARM64Encoder::encodeArithmetics(
                     .op    = op,
                     .s     = false,
                     .shift = static_cast<uint8_t>(rm.shiftType),
-                    .rm    = rmEncoded,
+                    .rm    = *rmEncoded,
                     .imm6  = static_cast<std::uint8_t>(rm.shamt),
-                    .rn    = rnEncoded,
-                    .rd    = rdEncoded
+                    .rn    = *rnEncoded,
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -179,18 +189,21 @@ ARM64Encoder::encodeArithmetics(
             const auto& rm =
                 std::get<ExtendedRegisterOperand>(operands[2]);
 
-            const auto rmEncoded = rm.reg.reg.id;
+            const auto rmEncoded = getRegisterID(rm.reg);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 AddSubExtendedRegisterLayout {
                     .sf     = sf,
                     .s      = false,
                     .op     = op,
-                    .rm     = rmEncoded,
+                    .rm     = *rmEncoded,
                     .option = static_cast<std::uint8_t>(rm.extendType),
                     .imm3   = static_cast<std::uint8_t>(rm.shamt),
-                    .rn     = rnEncoded,
-                    .rd     = rdEncoded
+                    .rn     = *rnEncoded,
+                    .rd     = *rdEncoded
                 }.encode()
             );
         }
@@ -215,8 +228,12 @@ ARM64Encoder::encodeLogical(
 
     const bool sf = (rd.width == RegisterWidth::X);
 
-    const auto rdEncoded = rd.reg.id;
-    const auto rnEncoded = rn.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    const auto rnEncoded = getRegisterID(rn);
+
+    if (!rdEncoded || !rnEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     std::uint8_t ops {};
 
@@ -239,7 +256,10 @@ ARM64Encoder::encodeLogical(
             const auto& rm =
                 std::get<RegisterOperand>(operands[2]);
 
-            const auto rmEncoded = rm.reg.id;
+            const auto rmEncoded = getRegisterID(rm);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 LogicalShiftedRegisterLayout {
@@ -247,10 +267,10 @@ ARM64Encoder::encodeLogical(
                     .ops   = ops,
                     .shift = 0,
                     .n     = false,
-                    .rm    = rmEncoded,
+                    .rm    = *rmEncoded,
                     .imm6  = 0,
-                    .rn    = rnEncoded,
-                    .rd    = rdEncoded
+                    .rn    = *rnEncoded,
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -259,7 +279,10 @@ ARM64Encoder::encodeLogical(
             const auto& rm =
                 std::get<ShiftedRegisterOperand>(operands[2]);
 
-            const auto rmEncoded = rm.reg.reg.id;
+            const auto rmEncoded = getRegisterID(rm.reg);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 LogicalShiftedRegisterLayout {
@@ -267,10 +290,10 @@ ARM64Encoder::encodeLogical(
                     .ops   = ops,
                     .shift = static_cast<std::uint8_t>(rm.shiftType),
                     .n     = false,
-                    .rm    = rmEncoded,
+                    .rm    = *rmEncoded,
                     .imm6  = static_cast<std::uint8_t>(rm.shamt),
-                    .rn    = rnEncoded,
-                    .rd    = rdEncoded
+                    .rn    = *rnEncoded,
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -296,8 +319,8 @@ ARM64Encoder::encodeLogical(
                     .n    = encodedImm->n,
                     .immr = encodedImm->immr,
                     .imms = encodedImm->imms,
-                    .rn   = rnEncoded,
-                    .rd   = rdEncoded
+                    .rn   = *rnEncoded,
+                    .rd   = *rdEncoded
                 }.encode()
             );
         }
@@ -321,8 +344,12 @@ ARM64Encoder::encodeShift(
 
     const bool sf = (rd.width == RegisterWidth::X);
 
-    const auto rdEncoded = rd.reg.id;
-    const auto rnEncoded = rn.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    const auto rnEncoded = getRegisterID(rn);
+
+    if (!rdEncoded || !rnEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     switch (layout) {
         case OperandLayout::REG_REG_REG: {
@@ -345,15 +372,18 @@ ARM64Encoder::encodeShift(
                     return fail(EncodeError::UnsupportedOpcode);
             }
 
-            const auto rmEncoded = rm.reg.id;
+            const auto rmEncoded = getRegisterID(rm);
+            if (!rmEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
             return wordToBytes(
                 ShiftRegisterOperandLayout {
                     .sf     = sf,
-                    .rm     = rmEncoded,
+                    .rm     = *rmEncoded,
                     .opcode = shiftOpcode,
-                    .rn     = rnEncoded,
-                    .rd     = rdEncoded
+                    .rn     = *rnEncoded,
+                    .rd     = *rdEncoded
                 }.encode()
             );
         }
@@ -401,8 +431,8 @@ ARM64Encoder::encodeShift(
                     .n    = sf,
                     .immr = immr,
                     .imms = imms,
-                    .rn   = rnEncoded,
-                    .rd   = rdEncoded
+                    .rn   = *rnEncoded,
+                    .rd   = *rdEncoded
                 }.encode()
             );
         }
@@ -426,7 +456,10 @@ ARM64Encoder::encodeMoveWide(
 
     const bool sf = (rd.width == RegisterWidth::X);
 
-    const auto rdEncoded = rd.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    if (!rdEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     std::uint8_t ops {};
 
@@ -471,7 +504,7 @@ ARM64Encoder::encodeMoveWide(
             .ops   = ops,
             .hw    = hw,
             .imm16 = static_cast<std::uint16_t>(imm.value),
-            .rd    = rdEncoded
+            .rd    = *rdEncoded
         }.encode()
     );
 }
@@ -487,17 +520,23 @@ ARM64Encoder::encodeMove(
 
     const bool sf = (rd.width == RegisterWidth::X);
 
-    const auto rdEncoded = rd.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    if (!rdEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     switch (layout) {
         case OperandLayout::REG_REG: {
             const auto& rn =
                 std::get<RegisterOperand>(operands[1]);
 
-            const auto rnEncoded = rn.reg.id;
+            const auto rnEncoded = getRegisterID(rn);
+            if (!rnEncoded) {
+                return fail(EncodeError::InvalidOperands);
+            }
 
-            if (rd.reg.type == RegisterType::SP ||
-                rn.reg.type == RegisterType::SP) {
+            if (rd.getRegisterType() == RegisterType::SP ||
+                rn.getRegisterType() == RegisterType::SP) {
                 return wordToBytes(
                     AddSubImmediateLayout {
                         .sf    = sf,
@@ -505,8 +544,8 @@ ARM64Encoder::encodeMove(
                         .op    = false,
                         .sh    = false,
                         .imm12 = 0,
-                        .rn    = rnEncoded,
-                        .rd    = rdEncoded
+                        .rn    = *rnEncoded,
+                        .rd    = *rdEncoded
                     }.encode()
                 );
             }
@@ -517,10 +556,10 @@ ARM64Encoder::encodeMove(
                     .ops   = 0b01,
                     .shift = 0,
                     .n     = false,
-                    .rm    = rnEncoded,
+                    .rm    = *rnEncoded,
                     .imm6  = 0,
                     .rn    = 31,
-                    .rd    = rdEncoded
+                    .rd    = *rdEncoded
                 }.encode()
             );
         }
@@ -531,7 +570,7 @@ ARM64Encoder::encodeMove(
 
             const std::uint64_t value = imm.value;
 
-            if (rd.reg.type != RegisterType::SP) {
+            if (rd.getRegisterType() != RegisterType::SP) {
                 const auto encodedImm =
                     encodeMoveWideImmediate(value, rd.width);
 
@@ -542,13 +581,13 @@ ARM64Encoder::encodeMove(
                             .ops   = encodedImm->ops,
                             .hw    = encodedImm->hw,
                             .imm16 = encodedImm->imm16,
-                            .rd    = rdEncoded
+                            .rd    = *rdEncoded
                         }.encode()
                     );
                 }
             }
 
-            if (rd.reg.type != RegisterType::ZR) {
+            if (rd.getRegisterType() != RegisterType::ZR) {
                 const auto encodedImm =
                     encodeLogicalImmediate(value, rd.width);
 
@@ -561,7 +600,7 @@ ARM64Encoder::encodeMove(
                             .immr = encodedImm->immr,
                             .imms = encodedImm->imms,
                             .rn   = 31,
-                            .rd   = rdEncoded
+                            .rd   = *rdEncoded
                         }.encode()
                     );
                 }
@@ -588,7 +627,10 @@ ARM64Encoder::encodeMemory(
 
     const bool sf = (rt.width == RegisterWidth::X);
 
-    const auto rtEncoded = rt.reg.id;
+    const auto rtEncoded = getRegisterID(rt);
+    if (!rtEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     std::uint8_t size {};
     std::uint8_t opc  {};
@@ -651,7 +693,7 @@ ARM64Encoder::encodeMemory(
                 .imm19 = static_cast<std::uint32_t>(
                     offset / 4
                 ) & 0x7FFFFu,
-                .rt    = rtEncoded
+                .rt    = *rtEncoded
             }.encode()
         );
     }
@@ -664,9 +706,10 @@ ARM64Encoder::encodeMemory(
         return fail(EncodeError::InvalidOperandLayout);
     }
 
-    const auto rnEncoded = static_cast<std::uint8_t>(
-        mem->base.type == RegisterType::SP ? 31 : mem->base.id
-    );
+    const auto rnEncoded = getRegisterID(mem->base);
+    if (!rnEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     const unsigned accessSize = 1u << size;
 
@@ -686,8 +729,8 @@ ARM64Encoder::encodeMemory(
                                 .imm12 = static_cast<std::uint16_t>(
                                     offset.value / accessSize
                                 ),
-                                .rn    = rnEncoded,
-                                .rt    = rtEncoded
+                                .rn    = *rnEncoded,
+                                .rt    = *rtEncoded
                             }.encode()
                         );
 
@@ -706,8 +749,8 @@ ARM64Encoder::encodeMemory(
                                             ? 0b11
                                             : 0b01
                                 ),
-                                .rn = rnEncoded,
-                                .rt = rtEncoded
+                                .rn = *rnEncoded,
+                                .rt = *rtEncoded
                             }.encode()
                         );
 
@@ -719,39 +762,45 @@ ARM64Encoder::encodeMemory(
             } else if constexpr (
                 std::is_same_v<T, ExtendedRegisterOperand>
             ) {
-                const auto offsetRegEncoded = offset.reg.reg.id;
+                const auto offsetRegEncoded = getRegisterID(offset.reg);
+                if (!offsetRegEncoded) {
+                    return fail(EncodeError::InvalidOperands);
+                }
 
                 return wordToBytes(
                     MemoryRegisterOffsetLayout {
                         .size   = size,
                         .opc    = opc,
-                        .rm     = offsetRegEncoded,
+                        .rm     = *offsetRegEncoded,
                         .option = static_cast<std::uint8_t>(
                             offset.extendType
                         ),
                         .s      = static_cast<std::uint8_t>(
                             offset.shamt != 0
                         ),
-                        .rn     = rnEncoded,
-                        .rt     = rtEncoded
+                        .rn     = *rnEncoded,
+                        .rt     = *rtEncoded
                     }.encode()
                 );
             } else if constexpr (
                 std::is_same_v<T, ShiftedRegisterOperand>
             ) {
-                const auto offsetRegEncoded = offset.reg.reg.id;
+                const auto offsetRegEncoded = getRegisterID(offset.reg);
+                if (!offsetRegEncoded) {
+                    return fail(EncodeError::InvalidOperands);
+                }
 
                 return wordToBytes(
                     MemoryRegisterOffsetLayout {
                         .size   = size,
                         .opc    = opc,
-                        .rm     = offsetRegEncoded,
+                        .rm     = *offsetRegEncoded,
                         .option = 0b011,
                         .s      = static_cast<std::uint8_t>(
                             offset.shamt != 0
                         ),
-                        .rn     = rnEncoded,
-                        .rt     = rtEncoded
+                        .rn     = *rnEncoded,
+                        .rt     = *rtEncoded
                     }.encode()
                 );
             } else {
@@ -819,7 +868,6 @@ ARM64Encoder::encodeBranch(
         case InstructionOpcode::BLR:
         case InstructionOpcode::RET: {
             std::uint8_t opc {};
-            std::uint8_t rnEncoded {};
 
             switch (opcode) {
                 case InstructionOpcode::BR:  opc = 0b0000; break;
@@ -830,20 +878,20 @@ ARM64Encoder::encodeBranch(
             }
 
             // RET without operands defaults to X30.
-            if (opcode == InstructionOpcode::RET &&
-                layout == OperandLayout::NONE) {
-                rnEncoded = 30;
-            } else {
-                const auto& rn =
-                    std::get<RegisterOperand>(operands[0]);
+            const bool implicitReturn = opcode == InstructionOpcode::RET &&
+                                        layout == OperandLayout::NONE;
+            const auto rnEncoded = implicitReturn
+                ? std::optional<std::uint8_t>{30}
+                : getRegisterID(std::get<RegisterOperand>(operands[0]));
 
-                rnEncoded = rn.reg.id;
+            if (!rnEncoded) {
+                return fail(EncodeError::InvalidOperands);
             }
 
             return wordToBytes(
                 UnconditionalBranchRegisterLayout {
                     .opc = opc,
-                    .rn  = rnEncoded
+                    .rn  = *rnEncoded
                 }.encode()
             );
         }
@@ -866,7 +914,10 @@ ARM64Encoder::encodeCompare(
     const bool sf = (rn.width == RegisterWidth::X);
     const bool op = (opcode == InstructionOpcode::CMP);
 
-    const auto rnEncoded = rn.reg.id;
+    const auto rnEncoded = getRegisterID(rn);
+    if (!rnEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     return std::visit(
         [&](const auto& operand) -> EncodeResult {
@@ -886,28 +937,34 @@ ARM64Encoder::encodeCompare(
                             sh ? operand.value >> 12
                                : operand.value
                         ),
-                        .rn    = rnEncoded
+                        .rn    = *rnEncoded
                     }.encode()
                 );
             } else if constexpr (
                 std::is_same_v<T, RegisterOperand>
             ) {
-                const auto rmEncoded = operand.reg.id;
+                const auto rmEncoded = getRegisterID(operand);
+                if (!rmEncoded) {
+                    return fail(EncodeError::InvalidOperands);
+                }
 
                 return wordToBytes(
                     CmpCmnShiftedRegisterLayout {
                         .sf    = sf,
                         .op    = op,
                         .shift = 0,
-                        .rm    = rmEncoded,
+                        .rm    = *rmEncoded,
                         .imm6  = 0,
-                        .rn    = rnEncoded
+                        .rn    = *rnEncoded
                     }.encode()
                 );
             } else if constexpr (
                 std::is_same_v<T, ShiftedRegisterOperand>
             ) {
-                const auto rmEncoded = operand.reg.reg.id;
+                const auto rmEncoded = getRegisterID(operand.reg);
+                if (!rmEncoded) {
+                    return fail(EncodeError::InvalidOperands);
+                }
 
                 return wordToBytes(
                     CmpCmnShiftedRegisterLayout {
@@ -916,30 +973,33 @@ ARM64Encoder::encodeCompare(
                         .shift = static_cast<std::uint8_t>(
                             operand.shiftType
                         ),
-                        .rm    = rmEncoded,
+                        .rm    = *rmEncoded,
                         .imm6  = static_cast<std::uint8_t>(
                             operand.shamt
                         ),
-                        .rn    = rnEncoded
+                        .rn    = *rnEncoded
                     }.encode()
                 );
             } else if constexpr (
                 std::is_same_v<T, ExtendedRegisterOperand>
             ) {
-                const auto rmEncoded = operand.reg.reg.id;
+                const auto rmEncoded = getRegisterID(operand.reg);
+                if (!rmEncoded) {
+                    return fail(EncodeError::InvalidOperands);
+                }
 
                 return wordToBytes(
                     CmpCmnExtendedRegisterLayout {
                         .sf     = sf,
                         .op     = op,
-                        .rm     = rmEncoded,
+                        .rm     = *rmEncoded,
                         .option = static_cast<std::uint8_t>(
                             operand.extendType
                         ),
                         .imm3   = static_cast<std::uint8_t>(
                             operand.shamt
                         ),
-                        .rn     = rnEncoded
+                        .rn     = *rnEncoded
                     }.encode()
                 );
             } else {
@@ -964,13 +1024,16 @@ ARM64Encoder::encodeConditionalSet(
     const auto condEncoded = static_cast<std::uint8_t>(
         static_cast<std::uint8_t>(cond.code) ^ 0b0001
     );
-    const auto rdEncoded = rd.reg.id;
+    const auto rdEncoded = getRegisterID(rd);
+    if (!rdEncoded) {
+        return fail(EncodeError::InvalidOperands);
+    }
 
     return wordToBytes(
         ConditionalSetLayout {
             .sf   = sf,
             .cond = condEncoded,
-            .rd   = rdEncoded
+            .rd   = *rdEncoded
         }.encode()
     );
 }

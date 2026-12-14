@@ -23,7 +23,7 @@ template<typename... Registers>
 constexpr bool excludeRegisterType(
     const RegisterType& type, const Registers&... regs
 ) noexcept {
-    return ((regs.reg.type != type) && ...);
+    return ((regs.getRegisterType() != type) && ...);
 }
 
 [[nodiscard]]
@@ -268,8 +268,8 @@ validateArithmeticExtendedSource (
     const RegisterOperand&         rn,
     const ExtendedRegisterOperand& rm
 ) noexcept {
-    if (rn.reg.type     == RegisterType::ZR ||
-        rm.reg.reg.type == RegisterType::SP) {
+    if (rn.getRegisterType()     == RegisterType::ZR ||
+        rm.reg.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -329,7 +329,7 @@ validateMemoryOffset(
     const ExtendedRegisterOperand& offset,
     const unsigned&                accessSize
 ) noexcept {
-    if (offset.reg.reg.type == RegisterType::SP) {
+    if (offset.reg.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -398,7 +398,7 @@ validateMemoryOffset(
     const ShiftedRegisterOperand& offset,
     unsigned                      accessSize
 ) noexcept {
-    if (offset.reg.reg.type == RegisterType::SP) {
+    if (offset.reg.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -436,7 +436,7 @@ validateArithmeticSources(
         if constexpr (std::is_same_v<T, RegisterOperand>) {
             return validateRegisterPair(rn, src);
         } else if constexpr (std::is_same_v<T, ImmediateOperand>) {
-            if (rn.reg.type == RegisterType::ZR) {
+            if (rn.getRegisterType() == RegisterType::ZR) {
                 return fail(ValidationError::InvalidRegister);
             }
             if(!isArithmeticImmediate(src.value))
@@ -464,13 +464,13 @@ ARM64Instruction::validateArithmetics(void) const noexcept {
     switch(layout_) {
         case OperandLayout::REG_REG_REG:
         case OperandLayout::REG_REG_SHIFTED_REG:
-            if (rd.reg.type == RegisterType::SP) {
+            if (rd.getRegisterType() == RegisterType::SP) {
                 return fail(ValidationError::InvalidRegister);
             }
             break;
         case OperandLayout::REG_REG_IMM:
         case OperandLayout::REG_REG_EXTENDED_REG:
-            if (rd.reg.type == RegisterType::ZR) {
+            if (rd.getRegisterType() == RegisterType::ZR) {
                 return fail(ValidationError::InvalidRegister);
             }
             break;
@@ -491,8 +491,8 @@ ARM64Instruction::validateLogical(void) const noexcept {
     }
 
     if (layout_ == OperandLayout::REG_REG_IMM) {
-        if(rd.reg.type == RegisterType::ZR ||
-           rn.reg.type == RegisterType::SP) {
+        if(rd.getRegisterType() == RegisterType::ZR ||
+           rn.getRegisterType() == RegisterType::SP) {
             return fail(ValidationError::InvalidRegister);
         }
 
@@ -505,7 +505,7 @@ ARM64Instruction::validateLogical(void) const noexcept {
         return {};
     }
 
-    if (rd.reg.type == RegisterType::SP) {
+    if (rd.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -573,8 +573,8 @@ ARM64Instruction::validateMove(void) const noexcept {
                 return fail(ValidationError::RegisterWidthMismatch);
             }
 
-            const RegisterType dst = rd.reg.type;
-            const RegisterType src = rn.reg.type;
+            const RegisterType dst = rd.getRegisterType();
+            const RegisterType src = rn.getRegisterType();
 
             if ((dst == RegisterType::SP && src == RegisterType::ZR) ||
                 (dst == RegisterType::ZR && src == RegisterType::SP)) {
@@ -586,11 +586,11 @@ ARM64Instruction::validateMove(void) const noexcept {
         case OperandLayout::REG_IMM: {
             const auto value = std::get<ImmediateOperand>(operands_[1]).value;
             const bool wide  = (
-                rd.reg.type != RegisterType::SP &&
+                rd.getRegisterType() != RegisterType::SP &&
                 isWideMoveImmediate(value, rd.width)
             );
             const bool logical = (
-                rd.reg.type != RegisterType::ZR &&
+                rd.getRegisterType() != RegisterType::ZR &&
                 isLogicalImmediate(value, rd.width)
             );
 
@@ -609,7 +609,7 @@ ValidationResult
 ARM64Instruction::validateMoveWide(void) const noexcept {
     const auto& rd = std::get<RegisterOperand>(operands_[0]);
 
-    if (rd.reg.type == RegisterType::SP) {
+    if (rd.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -633,7 +633,7 @@ ARM64Instruction::validateConditionalSet(void) const noexcept {
     const auto& rd   = std::get<RegisterOperand> (operands_[0]);
     const auto& cond = std::get<ConditionOperand>(operands_[1]);
 
-    if (rd.reg.type == RegisterType::SP) {
+    if (rd.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -648,7 +648,7 @@ ValidationResult
 ARM64Instruction::validateMemory() const noexcept {
     const auto& rt = std::get<RegisterOperand>(operands_[0]);
 
-    if (rt.reg.type == RegisterType::SP) {
+    if (rt.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -690,7 +690,7 @@ ARM64Instruction::validateMemory() const noexcept {
 
     const auto& mem = std::get<MemoryOperand>(operands_[1]);
 
-    if (mem.base.type == RegisterType::ZR) {
+    if (mem.base.getRegisterType() == RegisterType::ZR) {
         return fail(ValidationError::InvalidRegister);
     }
 
@@ -706,9 +706,10 @@ ARM64Instruction::validateMemory() const noexcept {
                     offset.mode == AddressingMode::PostIndexed;
 
                 const bool registersOverlap =
-                    rt.reg.type   == RegisterType::GPR &&
-                    mem.base.type == RegisterType::GPR &&
-                    rt.reg.id     == mem.base.id;
+                    rt.isPhysicalRegister() == mem.base.isPhysicalRegister() &&
+                    rt.getRegisterType()       == RegisterType::GPR &&
+                    mem.base.getRegisterType() == RegisterType::GPR &&
+                    rt.getRegisterID()         == mem.base.getRegisterID();
 
                 if (writeback && registersOverlap) {
                     return fail(
@@ -764,7 +765,7 @@ ARM64Instruction::validateIndirectBranch(void) const noexcept {
         return fail(ValidationError::InvalidRegisterWidth);
     }
 
-    if (rn.reg.type == RegisterType::SP) {
+    if (rn.getRegisterType() == RegisterType::SP) {
         return fail(ValidationError::InvalidRegister);
     }
 

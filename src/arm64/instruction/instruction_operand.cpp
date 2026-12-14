@@ -4,7 +4,7 @@ namespace xmyrarm {
 namespace arm64 {
 
 bool
-Register::isValid(void) const noexcept {
+PhysicalRegister::isValid(void) const noexcept {
     switch (type)
     {
     case RegisterType::GPR:
@@ -19,15 +19,22 @@ Register::isValid(void) const noexcept {
 
 bool
 RegisterOperand::isValid(void) const noexcept {
-    return reg.isValid() &&
-            (width == RegisterWidth::W ||
-             width == RegisterWidth::X);
+    if (width != RegisterWidth::W &&
+        width != RegisterWidth::X) {
+        return false;
+    }
+
+    if (const auto* phys = std::get_if<PhysicalRegister>(&reg)) {
+        return phys->isValid();
+    }
+
+    return isVirtualRegister();
 }
 
 bool
 ShiftedRegisterOperand::isValid() const noexcept {
     return reg.isValid() &&
-           reg.reg.type != RegisterType::SP &&
+           reg.getRegisterType() != RegisterType::SP &&
            static_cast<std::uint8_t>(shiftType) <= 3 &&
            shamt < static_cast<std::uint8_t>(reg.width);
 }
@@ -35,7 +42,7 @@ ShiftedRegisterOperand::isValid() const noexcept {
 bool
 ExtendedRegisterOperand::isValid(void) const noexcept {
     if (!reg.isValid() ||
-        reg.reg.type == RegisterType::SP ||
+        reg.getRegisterType() == RegisterType::SP ||
         shamt > 4) {
         return false;
     }
@@ -67,7 +74,8 @@ ImmediateMemoryOffsetOperand::isValid() const noexcept {
 bool
 MemoryOperand::isValid(void) const noexcept {
     if (!base.isValid() ||
-        base.type == RegisterType::ZR) {
+        base.getRegisterType() == RegisterType::ZR ||
+        base.width != RegisterWidth::X) {
         return false;
     }
 

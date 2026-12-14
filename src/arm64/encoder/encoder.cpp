@@ -43,7 +43,8 @@ ARM64Encoder::encode(
     if (layout == OperandLayout::REG_GUEST_MEM ||
         layout == OperandLayout::REG_GUEST_REG ||
         layout == OperandLayout::GUEST_TARGET  ||
-        layout == OperandLayout::COND_GUEST_TARGET) {
+        layout == OperandLayout::COND_GUEST_TARGET ||
+        layout == OperandLayout::GUEST_SYSCALL) {
         return fail(EncodeError::InvalidOperands);
     }
 

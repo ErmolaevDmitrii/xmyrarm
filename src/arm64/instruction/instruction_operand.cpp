@@ -131,16 +131,29 @@ ImmediateOperand::isValid(void) const noexcept {
     return true;
 }
 
+[[nodiscard]]
+static constexpr bool isValidGuestAddress(
+    std::uint64_t address,
+    RegisterWidth width
+) noexcept {
+    return width == RegisterWidth::X ||
+           (width == RegisterWidth::W &&
+            address <= std::numeric_limits<std::uint32_t>::max());
+}
+
 bool
 GuestBranchTargetOperand::isValid(void) const noexcept {
     if (const auto* immediate = std::get_if<ImmediateTarget>(&target)) {
-        return immediate->width == RegisterWidth::X ||
-               (immediate->width == RegisterWidth::W &&
-                immediate->address <= std::numeric_limits<std::uint32_t>::max());
+        return isValidGuestAddress(immediate->address, immediate->width);
     }
-
     const auto* reg = std::get_if<RegisterOperand>(&target);
     return reg && reg->isValid();
+}
+
+bool
+GuestSyscallOperand::isValid(void) const noexcept {
+    return isValidGuestAddress(instructionPC, width) &&
+           isValidGuestAddress(resumePC, width);
 }
 
 bool ConditionOperand::isValid() const noexcept {

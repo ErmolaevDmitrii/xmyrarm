@@ -19,6 +19,7 @@ enum class OperandLayout : std::uint8_t {
     REG,
     IMM,
     GUEST_TARGET,
+    GUEST_SYSCALL,
 
     // Two operands
     REG_REG,
@@ -82,6 +83,9 @@ inline OperandLayout getOperandLayout(
 
     if (matchesLayout<GuestTarget>(operands))
         return OperandLayout::GUEST_TARGET;
+
+    if (matchesLayout<GuestSyscallOperand>(operands))
+        return OperandLayout::GUEST_SYSCALL;
 
     if (matchesLayout<Reg, Reg>(operands))
         return OperandLayout::REG_REG;
@@ -229,7 +233,8 @@ inline constexpr std::array indirectBranch {
 // Return
 inline constexpr std::array ret {
     L::NONE,
-    L::REG
+    L::REG,
+    L::GUEST_SYSCALL
 };
 
 // No operands

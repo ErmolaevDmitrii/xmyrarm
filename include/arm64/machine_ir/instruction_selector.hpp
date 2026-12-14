@@ -101,6 +101,13 @@ private:
         ARM64MachineIRBlock& block
     );
 
+    [[nodiscard]]
+    SelectionResult
+    selectSystem(
+        const IRInstruction& instruction,
+        ARM64MachineIRBlock& block
+    );
+
     using ConditionOperandSelectionResult = std::expected<
         ConditionOperand,
         InstructionSelectionError
@@ -139,14 +146,14 @@ private:
 
     [[nodiscard]]
     RegisterSelectionResult defineSSAValue(
-        const IRValueId&     id,
+        const ir::IRValue&   value,
         const RegisterWidth& width,
         ARM64MachineIRBlock& block
     );
 
     [[nodiscard]]
     RegisterSelectionResult resolveSSAValue(
-        const IRValueId& id
+        const ir::IRValue& value
     ) const;
 
     [[nodiscard]]
@@ -167,11 +174,10 @@ private:
         ARM64MachineIRBlock& block
     );
 
-    [[nodiscard]]
-    RegisterSelectionResult materializeImmediate(
-        const std::uint64_t& value,
-        const RegisterWidth& width,
-        ARM64MachineIRBlock& block
+    void materializeImmediate(
+        const ir::IRImmediate& immediate,
+        const RegisterOperand& rd,
+        ARM64MachineIRBlock&   block
     );
 
     [[nodiscard]]
@@ -180,7 +186,12 @@ private:
         const IRType& type
     ) const noexcept;
 
-    std::unordered_map<IRValueId, RegisterOperand> valueMap_;
+    struct SSAValue {
+        RegisterOperand reg;
+        unsigned        bits;
+    };
+
+    std::unordered_map<IRValueId, SSAValue> valueMap_;
 };
 
 }

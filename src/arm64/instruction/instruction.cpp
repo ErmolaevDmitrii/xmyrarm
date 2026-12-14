@@ -766,7 +766,7 @@ ARM64Instruction::validateDirectBranch(void) const noexcept {
 
 ValidationResult
 ARM64Instruction::validateIndirectBranch(void) const noexcept {
-    if (layout_ == OperandLayout::NONE) {
+    if (layout_ == OperandLayout::NONE || layout_ == OperandLayout::GUEST_SYSCALL) {
         return {};
     }
 

@@ -173,6 +173,16 @@ struct GuestBranchTargetOperand {
     bool isValid(void) const noexcept;
 };
 
+struct GuestSyscallOperand {
+    // A guest syscall exit pending control-flow lowering.
+    std::uint64_t instructionPC;
+    std::uint64_t resumePC;
+    RegisterWidth width;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
 enum class ConditionCode : std::uint8_t {
     EQ = 0x0, // Equal
     NE = 0x1, // Not equal
@@ -208,7 +218,8 @@ using Operand = std::variant<
     ConditionOperand,
     GuestMemoryOperand,
     GuestRegisterOperand,
-    GuestBranchTargetOperand
+    GuestBranchTargetOperand,
+    GuestSyscallOperand
 >;
 
 [[nodiscard]]

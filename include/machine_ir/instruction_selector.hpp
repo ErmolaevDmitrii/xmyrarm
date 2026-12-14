@@ -1,0 +1,35 @@
+#ifndef MACHINE_IR_INSTRUCTION_SELECTOR_HPP
+#define MACHINE_IR_INSTRUCTION_SELECTOR_HPP
+
+#include <expected>
+#include <memory>
+
+#include "machine_ir_block.hpp"
+#include "../ir/ir_basic_block.hpp"
+
+namespace xmyrarm {
+
+enum class InstructionSelectionError {
+    UnsupportedInstruction,
+    UnsupportedType,
+    InvalidOperand,
+    UndefinedVirtualRegister
+};
+
+using InstructionSelectionResult = std::expected<
+    std::unique_ptr<MachineIRBlock>,
+    InstructionSelectionError
+>;
+
+class InstructionSelector {
+public:
+    virtual ~InstructionSelector() = default;
+
+    [[nodiscard]]
+    virtual InstructionSelectionResult
+    select(const ir::IRBasicBlock& block) = 0;
+};
+
+}
+
+#endif

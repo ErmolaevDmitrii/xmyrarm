@@ -12,7 +12,6 @@ namespace xmyrarm {
 namespace arm64 {
 
 struct RegisterLiveInterval {
-    // W and X views share one ID. Endpoints are inclusive instruction indices.
     std::uint32_t virtualRegisterId;
 
     std::size_t start;
@@ -32,8 +31,6 @@ using RegisterLiveIntervals =
 
 using ReservedPhysicalRegisters = std::bitset<31>;
 
-// Analyze a single lowered block. Direct branches can target later instructions
-// in the block. Indirect branches and returns exit the block.
 class ARM64RegisterLivenessPass final
     : public ARM64MachineIRPass {
 public:
@@ -49,9 +46,15 @@ public:
         ARM64MachineIRBlock& block
     ) override;
 
-    // Reserve fixed GPRs for the whole block, including the implicit RET register.
     [[nodiscard]]
-    const ReservedPhysicalRegisters& getReservedPhysicalRegisters() const noexcept {
+    const RegisterLiveIntervals&
+    getIntervals() const noexcept {
+        return intervals_;
+    }
+
+    [[nodiscard]]
+    const ReservedPhysicalRegisters&
+    getReservedPhysicalRegisters() const noexcept {
         return reservedPhysicalRegisters_;
     }
 

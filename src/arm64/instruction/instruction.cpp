@@ -5,6 +5,59 @@ namespace arm64 {
 
 using L = OperandLayout;
 
+std::optional<ARM64Instruction>
+ARM64Instruction::withAllocatedRegisters(
+    const std::function<std::optional<PhysicalRegister>(VirtualRegister)>& lookup
+) const {
+    const auto replace = [&](RegisterOperand& operand) {
+        const auto* virtualRegister = std::get_if<VirtualRegister>(&operand.reg);
+        if (!virtualRegister) {
+            return true;
+        }
+
+        const auto physical = lookup(*virtualRegister);
+        if (!physical || physical->type != RegisterType::GPR || !physical->isValid()) {
+            return false;
+        }
+
+        operand.reg = *physical;
+        return true;
+    };
+
+    ARM64Instruction rewritten(*this);
+    for (auto& operand : rewritten.operands_) {
+        const bool replaced = std::visit([&](auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, RegisterOperand>) {
+                return replace(value);
+            } else if constexpr (std::is_same_v<T, ShiftedRegisterOperand> ||
+                                 std::is_same_v<T, ExtendedRegisterOperand>) {
+                return replace(value.reg);
+            } else if constexpr (std::is_same_v<T, MemoryOperand>) {
+                return replace(value.base) && std::visit([&](auto& offset) {
+                    using Offset = std::decay_t<decltype(offset)>;
+                    if constexpr (std::is_same_v<Offset, ImmediateMemoryOffsetOperand>) {
+                        return true;
+                    } else {
+                        return replace(offset.reg);
+                    }
+                }, value.offset);
+            } else if constexpr (std::is_same_v<T, GuestMemoryOperand>) {
+                return replace(value.address);
+            } else if constexpr (std::is_same_v<T, GuestBranchTargetOperand>) {
+                auto* target = std::get_if<RegisterOperand>(&value.target);
+                return !target || replace(*target);
+            } else {
+                return true;
+            }
+        }, operand);
+        if (!replaced) {
+            return std::nullopt;
+        }
+    }
+    return rewritten;
+}
+
 [[nodiscard]]
 static constexpr ValidationResult fail(ValidationError error) noexcept {
     return std::unexpected(error);

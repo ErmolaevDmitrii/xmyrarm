@@ -23,7 +23,8 @@ enum class PassErrorCode {
     UnresolvedBranchTarget,
     UnresolvedGuestOperand,
 
-    InvalidBlock
+    InvalidBlock,
+    UnsupportedControlFlow
 };
 
 struct PassError {

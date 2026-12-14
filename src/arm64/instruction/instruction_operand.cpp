@@ -117,6 +117,16 @@ MemoryOperand::isValid(void) const noexcept {
 }
 
 bool
+GuestMemoryOperand::isValid(void) const noexcept {
+    return address.isValid();
+}
+
+bool
+GuestRegisterOperand::isValid(void) const noexcept {
+    return true;
+}
+
+bool
 ImmediateOperand::isValid(void) const noexcept {
     return true;
 }

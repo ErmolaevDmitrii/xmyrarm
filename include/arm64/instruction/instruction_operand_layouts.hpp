@@ -23,6 +23,8 @@ enum class OperandLayout : std::uint8_t {
     REG_REG,
     REG_IMM,
     REG_MEM,
+    REG_GUEST_MEM,
+    REG_GUEST_REG,
     REG_COND,
     COND_IMM,
     REG_SHIFTED_REG,
@@ -60,6 +62,8 @@ inline OperandLayout getOperandLayout(
     using Reg = RegisterOperand;
     using Imm = ImmediateOperand;
     using Mem = MemoryOperand;
+    using GuestMem = GuestMemoryOperand;
+    using GuestReg = GuestRegisterOperand;
     using ShR = ShiftedRegisterOperand;
     using ExR = ExtendedRegisterOperand;
     using Cond = ConditionOperand;
@@ -81,6 +85,12 @@ inline OperandLayout getOperandLayout(
 
     if (matchesLayout<Reg, Mem>(operands))
         return OperandLayout::REG_MEM;
+
+    if (matchesLayout<Reg, GuestMem>(operands))
+        return OperandLayout::REG_GUEST_MEM;
+
+    if (matchesLayout<Reg, GuestReg>(operands))
+        return OperandLayout::REG_GUEST_REG;
 
     if (matchesLayout<Reg, Cond>(operands))
         return OperandLayout::REG_COND;
@@ -165,12 +175,21 @@ inline constexpr std::array conditionalSet {
 // Load
 inline constexpr std::array load {
     L::REG_MEM,
-    L::REG_IMM
+    L::REG_IMM,
+    L::REG_GUEST_MEM,
+    L::REG_GUEST_REG
+};
+
+inline constexpr std::array store {
+    L::REG_MEM,
+    L::REG_GUEST_MEM,
+    L::REG_GUEST_REG
 };
 
 // Memory access
 inline constexpr std::array memory {
-    L::REG_MEM
+    L::REG_MEM,
+    L::REG_GUEST_MEM
 };
 
 // Direct branch and barrier
@@ -235,10 +254,11 @@ getSupportedLayouts(InstructionOpcode opcode) noexcept {
         case O::LDRH:
         case O::LDRSB:
         case O::LDRSH:
-        case O::STR:
         case O::STRB:
         case O::STRH:
             return layouts::memory;
+        case O::STR:
+            return layouts::store;
         case O::B:
         case O::BL:
         case O::DMB:

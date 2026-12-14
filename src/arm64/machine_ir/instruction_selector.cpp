@@ -23,6 +23,17 @@ static constexpr unsigned irBitWidth(ir::IRType type) noexcept {
     }
 }
 
+[[nodiscard]]
+static unsigned operandBitWidth(const ir::IROperand& operand) noexcept {
+    if (operand.valueless_by_exception()) {
+        return 0;
+    }
+
+    return std::visit([](const auto& value) noexcept {
+        return irBitWidth(value.type);
+    }, operand);
+}
+
 std::expected<RegisterWidth, InstructionSelectionError>
 ARM64InstructionSelector::selectRegisterWidth(
     const IRType& type
@@ -33,6 +44,53 @@ ARM64InstructionSelector::selectRegisterWidth(
     }
 
     return bits == 64 ? RegisterWidth::X : RegisterWidth::W;
+}
+
+InstructionSelectionResult
+ARM64InstructionSelector::select(const ir::IRBasicBlock& irBlock) {
+    valueMap_.clear();
+    auto block = std::make_unique<ARM64MachineIRBlock>();
+
+    for (const auto& instruction : irBlock.getInstructions()) {
+        if (!instruction) {
+            return std::unexpected(InstructionSelectionError::InvalidOperand);
+        }
+
+        SelectionResult result;
+        switch (instruction->kind()) {
+            case ir::IRKind::Arithmetic:
+                result = selectArithmetics(*instruction, *block);
+                break;
+            case ir::IRKind::Logic:
+                result = selectLogical(*instruction, *block);
+                break;
+            case ir::IRKind::Shift:
+                result = selectShift(*instruction, *block);
+                break;
+            case ir::IRKind::ReadRegister:
+                result = selectReadRegister(*instruction, *block);
+                break;
+            case ir::IRKind::WriteRegister:
+                result = selectWriteRegister(*instruction, *block);
+                break;
+            case ir::IRKind::Load:
+                result = selectLoad(*instruction, *block);
+                break;
+            case ir::IRKind::Store:
+                result = selectStore(*instruction, *block);
+                break;
+            default:
+                return std::unexpected(
+                    InstructionSelectionError::UnsupportedInstruction
+                );
+        }
+
+        if (!result) {
+            return std::unexpected(result.error());
+        }
+    }
+
+    return block;
 }
 
 bool
@@ -508,47 +566,23 @@ ARM64InstructionSelector::selectShift(
     return {};
 }
 
-ARM64InstructionSelector::MemorySelectionResult
-ARM64InstructionSelector::createGuestRegisterMemoryOperand(
-    const GuestRegisterId& registerId,
-    const CPUState&        cpuState
-) const noexcept {
-    const auto offset = cpuState.getRegisterOffset(
-        registerId
-    );
-
-    if (!offset) {
-        return std::unexpected(
-            InstructionSelectionError::InvalidOperand
-        );
+ARM64InstructionSelector::RegisterSelectionResult
+ARM64InstructionSelector::selectAddress(
+    const IROperand&     operand,
+    ARM64MachineIRBlock& block
+) {
+    const auto bits = operandBitWidth(operand);
+    if (bits != 32 && bits != 64) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
     }
 
-    if (!std::in_range<std::int64_t>(*offset)) {
-        return std::unexpected(
-            InstructionSelectionError::InvalidImmediate
-        );
-    }
-
-    return MemoryOperand {
-        .base = RegisterOperand{
-            PhysicalRegister {
-                .id   = 0,
-                .type = RegisterType::GPR
-            },
-            RegisterWidth::X
-        },
-        .offset = ImmediateMemoryOffsetOperand {
-            .value = static_cast<std::int64_t>(*offset),
-            .mode  = AddressingMode::Offset
-        }
-    };
+    return selectSource(operand, block);
 }
 
 ARM64InstructionSelector::SelectionResult
 ARM64InstructionSelector::selectReadRegister(
     const IRInstruction& instruction,
-    ARM64MachineIRBlock& block,
-    const CPUState&      cpuState
+    ARM64MachineIRBlock& block
 ) {
     using ir::IRReadRegisterInstruction;
 
@@ -566,28 +600,10 @@ ARM64InstructionSelector::selectReadRegister(
         );
     }
 
-    const auto info = cpuState.getRegisterInfo(source.id);
-    if (!info) {
-        return std::unexpected(InstructionSelectionError::InvalidOperand);
-    }
-
-    const auto bits = info->bitWidth;
+    const auto bits = irBitWidth(source.type);
     if ((bits != 32 && bits != 64) ||
-        irBitWidth(source.type) != bits ||
         irBitWidth(destination->type) != bits) {
         return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
-    }
-
-    auto opcode = InstructionOpcode::MOVZ;
-    Operand operand = ImmediateOperand{0};
-    if (!info->readsAsZero) {
-        const auto memory = createGuestRegisterMemoryOperand(source.id, cpuState);
-        if (!memory) {
-            return std::unexpected(memory.error());
-        }
-
-        opcode = InstructionOpcode::LDR;
-        operand = *memory;
     }
 
     const auto width = static_cast<RegisterWidth>(bits);
@@ -598,10 +614,10 @@ ARM64InstructionSelector::selectReadRegister(
 
     block.append(
         ARM64Instruction {
-            opcode,
+            InstructionOpcode::LDR,
             {
                 *rd,
-                operand
+                GuestRegisterOperand{source.id}
             }
         }
     );
@@ -612,8 +628,7 @@ ARM64InstructionSelector::selectReadRegister(
 ARM64InstructionSelector::SelectionResult
 ARM64InstructionSelector::selectWriteRegister(
     const IRInstruction& instruction,
-    ARM64MachineIRBlock& block,
-    const CPUState&      cpuState
+    ARM64MachineIRBlock& block
 ) {
     using ir::IRWriteRegisterInstruction;
 
@@ -632,15 +647,13 @@ ARM64InstructionSelector::selectWriteRegister(
     }
 
     const auto* source = std::get_if<ir::IRValue>(&sources.front());
-    const auto info = cpuState.getRegisterInfo(destination.id);
-    if (!source || !info) {
+    if (!source) {
         return std::unexpected(InstructionSelectionError::InvalidOperand);
     }
 
-    const auto bits = info->bitWidth;
+    const auto bits = irBitWidth(destination.type);
     if ((bits != 32 && bits != 64) ||
-        irBitWidth(source->type) != bits ||
-        irBitWidth(destination.type) != bits) {
+        irBitWidth(source->type) != bits) {
         return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
     }
 
@@ -649,26 +662,123 @@ ARM64InstructionSelector::selectWriteRegister(
         return std::unexpected(rt.error());
     }
 
-    // A hardwired zero register discards writes.
-    if (info->readsAsZero) {
-        return {};
-    }
-
-    const auto memory = createGuestRegisterMemoryOperand(destination.id, cpuState);
-    if (!memory) {
-        return std::unexpected(memory.error());
-    }
-
     block.append(
         ARM64Instruction {
             InstructionOpcode::STR,
             {
                 *rt,
-                *memory
+                GuestRegisterOperand{destination.id}
             }
         }
     );
 
+    return {};
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectLoad(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    const auto& load = static_cast<const ir::IRLoadInstruction&>(instruction);
+    const auto params = load.getParameters();
+    const auto sources = load.getSources();
+    const auto destination = load.getDestination();
+
+    if (sources.size() != 1 || !destination) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto accessBits = irBitWidth(params.accessType);
+    const auto destinationBits = irBitWidth(destination->type);
+    if (accessBits == 0 || destinationBits == 0) {
+        return std::unexpected(InstructionSelectionError::UnsupportedType);
+    }
+
+    using ir::LoadExtension;
+    const bool signExtend = params.extension == LoadExtension::SIGN;
+    const bool supported =
+        (params.extension == LoadExtension::NONE && destinationBits == accessBits) ||
+        (params.extension == LoadExtension::ZERO && destinationBits > accessBits) ||
+        (signExtend && accessBits < 32 &&
+         (destinationBits == 32 || destinationBits == 64));
+    if (!supported) {
+        return std::unexpected(InstructionSelectionError::UnsupportedOperation);
+    }
+
+    auto opcode = InstructionOpcode::LDR;
+    if (accessBits == 8) {
+        opcode = signExtend ? InstructionOpcode::LDRSB : InstructionOpcode::LDRB;
+    } else if (accessBits == 16) {
+        opcode = signExtend ? InstructionOpcode::LDRSH : InstructionOpcode::LDRH;
+    }
+
+    const auto address = selectAddress(sources.front(), block);
+    if (!address) {
+        return std::unexpected(address.error());
+    }
+
+    const auto rd = selectDestination(*destination, block);
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    auto rt = *rd;
+    if (!signExtend && accessBits < 64) {
+        // A W load zero-extends the X view of the same register.
+        rt.width = RegisterWidth::W;
+    }
+
+    block.append({opcode, {rt, GuestMemoryOperand{*address}}});
+    return {};
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectStore(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    const auto& store = static_cast<const ir::IRStoreInstruction&>(instruction);
+    const auto& params = store.getParameters();
+    const auto sources = store.getSources();
+
+    if (sources.size() != 2) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto accessBits = irBitWidth(params.accessType);
+    const auto sourceBits = operandBitWidth(sources[0]);
+    if (accessBits == 0 || sourceBits == 0) {
+        return std::unexpected(InstructionSelectionError::UnsupportedType);
+    }
+
+    if (params.extension != ir::StoreExtension::NONE || sourceBits < accessBits) {
+        return std::unexpected(InstructionSelectionError::UnsupportedOperation);
+    }
+
+    auto opcode = InstructionOpcode::STR;
+    if (accessBits == 8) {
+        opcode = InstructionOpcode::STRB;
+    } else if (accessBits == 16) {
+        opcode = InstructionOpcode::STRH;
+    }
+
+    auto rt = selectSource(sources[0], block);
+    if (!rt) {
+        return std::unexpected(rt.error());
+    }
+
+    const auto address = selectAddress(sources[1], block);
+    if (!address) {
+        return std::unexpected(address.error());
+    }
+
+    rt->width = accessBits == 64 ? RegisterWidth::X : RegisterWidth::W;
+    block.append({opcode, {*rt, GuestMemoryOperand{*address}}});
     return {};
 }
 

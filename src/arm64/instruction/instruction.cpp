@@ -677,6 +677,11 @@ ARM64Instruction::validateMemory() const noexcept {
         return fail(ValidationError::InvalidMemoryOperand);
     }
 
+    if (layout_ == OperandLayout::REG_GUEST_MEM ||
+        layout_ == OperandLayout::REG_GUEST_REG) {
+        return {};
+    }
+
     if (layout_ == OperandLayout::REG_IMM) {
         if (opcode_ != InstructionOpcode::LDR) {
             return fail(ValidationError::InvalidOperandLayout);

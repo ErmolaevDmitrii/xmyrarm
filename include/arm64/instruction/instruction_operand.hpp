@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <variant>
 
+#include "../../cpu_state.hpp"
+
 namespace xmyrarm {
 namespace arm64 {
 
@@ -136,6 +138,20 @@ struct MemoryOperand {
     bool isValid(void) const noexcept;
 };
 
+struct GuestMemoryOperand {
+    RegisterOperand address;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
+struct GuestRegisterOperand {
+    GuestRegisterId id;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
 struct ImmediateOperand {
     std::uint64_t value;
 
@@ -175,7 +191,9 @@ using Operand = std::variant<
     ShiftedRegisterOperand,
     ExtendedRegisterOperand,
     MemoryOperand,
-    ConditionOperand
+    ConditionOperand,
+    GuestMemoryOperand,
+    GuestRegisterOperand
 >;
 
 [[nodiscard]]

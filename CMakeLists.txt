@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.20)
 
 project(xmyrarm LANGUAGES CXX ASM)
 
+include(FetchContent)
+
+FetchContent_Declare(
+    elfio
+    GIT_REPOSITORY https://github.com/serge1/ELFIO.git
+    GIT_TAG        Release_3.12
+    GIT_SHALLOW    TRUE
+)
+
+FetchContent_MakeAvailable(elfio)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -28,6 +39,10 @@ add_executable(xmyrarm
 )
 
 target_include_directories(xmyrarm PRIVATE include)
+
+target_link_libraries(xmyrarm PRIVATE
+    elfio::elfio
+)
 
 target_compile_options(xmyrarm PRIVATE
     -Wall

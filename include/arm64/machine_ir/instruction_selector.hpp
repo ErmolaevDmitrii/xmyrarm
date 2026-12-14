@@ -91,20 +91,34 @@ private:
         RegisterOperand,
         InstructionSelectionError
     >;
+    using IRValueId = std::uint64_t;
 
     [[nodiscard]]
-    RegisterOperand createVirtualRegister(
-        RegisterWidth width
+    bool hasSSAValue(
+        const IRValueId& id
+    ) const noexcept;
+
+    [[nodiscard]]
+    RegisterSelectionResult defineSSAValue(
+        const IRValueId&     id,
+        const RegisterWidth& width,
+        ARM64MachineIRBlock& block
     );
 
     [[nodiscard]]
+    RegisterSelectionResult resolveSSAValue(
+        const IRValueId& id
+    ) const;
+
+    [[nodiscard]]
     RegisterSelectionResult selectDestination(
-        const IROperand& operand
+        const IROperand&     operand,
+        ARM64MachineIRBlock& block
     );
 
     [[nodiscard]]
     RegisterSelectionResult selectSource(
-        const IROperand& operand,
+        const IROperand&     operand,
         ARM64MachineIRBlock& block
     );
 
@@ -121,7 +135,6 @@ private:
         const IRType& type
     ) const noexcept;
 
-    using IRValueId = std::uint64_t;
     std::unordered_map<IRValueId, RegisterOperand> valueMap_;
 };
 

@@ -13,7 +13,11 @@ enum class InstructionSelectionError {
     UnsupportedInstruction,
     UnsupportedType,
     InvalidOperand,
-    UndefinedVirtualRegister
+    InvalidImmediate,
+    UndefinedVirtualRegister,
+    DuplicateSSAValue,
+    UndefinedSSAValue,
+    InvalidOperandWidth,
 };
 
 using InstructionSelectionResult = std::expected<

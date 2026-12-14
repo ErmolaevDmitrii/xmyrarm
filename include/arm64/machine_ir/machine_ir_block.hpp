@@ -19,7 +19,7 @@ private:
     Instructions instructions_;
 
 public:
-    ARM64MachineIRBlock() = default;
+    ARM64MachineIRBlock(): nextVirtualRegisterId_(0) {}
 
     void append(Instruction instruction) {
         instructions_.push_back(std::move(instruction));
@@ -48,6 +48,21 @@ public:
     void clear() noexcept override {
         instructions_.clear();
     }
+
+    [[nodiscard]]
+    RegisterOperand createVirtualRegister(
+        RegisterWidth width
+    ) {
+        return RegisterOperand {
+            .reg = VirtualRegister{
+                .id = nextVirtualRegisterId_++
+            },
+            .width = width
+        };
+    }
+
+private:
+    std::uint32_t nextVirtualRegisterId_;
 };
 
 }

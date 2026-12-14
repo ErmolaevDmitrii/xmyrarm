@@ -87,6 +87,38 @@ private:
         ARM64MachineIRBlock& block
     );
 
+    [[nodiscard]]
+    SelectionResult
+    selectJump(
+        const IRInstruction& instruction,
+        ARM64MachineIRBlock& block
+    );
+
+    using ConditionOperandSelectionResult = std::expected<
+        ConditionOperand,
+        InstructionSelectionError
+    >;
+
+    [[nodiscard]]
+    ConditionOperandSelectionResult
+    selectCondition(
+        ir::BranchConditionFunction condition,
+        IRType                      lhsType,
+        IRType                      rhsType
+    ) const noexcept;
+
+    using GuestBranchTargetOperandSelectionResult = std::expected<
+        GuestBranchTargetOperand,
+        InstructionSelectionError
+    >;
+
+    [[nodiscard]]
+    GuestBranchTargetOperandSelectionResult
+    selectBranchTarget(
+        const IROperand&     operand,
+        ARM64MachineIRBlock& block
+    );
+
     using RegisterSelectionResult = std::expected<
         RegisterOperand,
         InstructionSelectionError

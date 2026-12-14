@@ -131,6 +131,18 @@ ImmediateOperand::isValid(void) const noexcept {
     return true;
 }
 
+bool
+GuestBranchTargetOperand::isValid(void) const noexcept {
+    if (const auto* immediate = std::get_if<ImmediateTarget>(&target)) {
+        return immediate->width == RegisterWidth::X ||
+               (immediate->width == RegisterWidth::W &&
+                immediate->address <= std::numeric_limits<std::uint32_t>::max());
+    }
+
+    const auto* reg = std::get_if<RegisterOperand>(&target);
+    return reg && reg->isValid();
+}
+
 bool ConditionOperand::isValid() const noexcept {
     return static_cast<std::uint8_t>(code) <= static_cast<std::uint8_t>(ConditionCode::NV);
 }

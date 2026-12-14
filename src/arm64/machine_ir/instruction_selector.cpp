@@ -24,14 +24,20 @@ static constexpr unsigned irBitWidth(ir::IRType type) noexcept {
 }
 
 [[nodiscard]]
-static unsigned operandBitWidth(const ir::IROperand& operand) noexcept {
+static std::optional<ir::IRType> operandType(const ir::IROperand& operand) noexcept {
     if (operand.valueless_by_exception()) {
-        return 0;
+        return std::nullopt;
     }
 
     return std::visit([](const auto& value) noexcept {
-        return irBitWidth(value.type);
+        return value.type;
     }, operand);
+}
+
+[[nodiscard]]
+static unsigned operandBitWidth(const ir::IROperand& operand) noexcept {
+    const auto type = operandType(operand);
+    return type ? irBitWidth(*type) : 0;
 }
 
 std::expected<RegisterWidth, InstructionSelectionError>
@@ -78,6 +84,12 @@ ARM64InstructionSelector::select(const ir::IRBasicBlock& irBlock) {
                 break;
             case ir::IRKind::Store:
                 result = selectStore(*instruction, *block);
+                break;
+            case ir::IRKind::Branch:
+                result = selectBranch(*instruction, *block);
+                break;
+            case ir::IRKind::Jump:
+                result = selectJump(*instruction, *block);
                 break;
             default:
                 return std::unexpected(
@@ -566,6 +578,165 @@ ARM64InstructionSelector::selectShift(
     return {};
 }
 
+ARM64InstructionSelector::ConditionOperandSelectionResult
+ARM64InstructionSelector::selectCondition(
+    ir::BranchConditionFunction condition,
+    IRType                       lhsType,
+    IRType                       rhsType
+) const noexcept {
+    using Function = ir::BranchConditionFunction;
+
+    const auto bits = irBitWidth(lhsType);
+    if ((bits != 32 && bits != 64) || irBitWidth(rhsType) != bits) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandWidth
+        );
+    }
+
+    if (lhsType != rhsType &&
+        condition != Function::EQUAL && condition != Function::NOTEQUAL) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperand
+        );
+    }
+
+    const bool isSigned = lhsType == IRType::I32 || lhsType == IRType::I64;
+    switch (condition) {
+        case Function::EQUAL:
+            return ConditionOperand{ConditionCode::EQ};
+        case Function::NOTEQUAL:
+            return ConditionOperand{ConditionCode::NE};
+        case Function::LESS:
+            return ConditionOperand{isSigned ? ConditionCode::LT : ConditionCode::CC};
+        case Function::LESSEQUAL:
+            return ConditionOperand{isSigned ? ConditionCode::LE : ConditionCode::LS};
+        case Function::GREATER:
+            return ConditionOperand{isSigned ? ConditionCode::GT : ConditionCode::HI};
+        case Function::GREATEREQUAL:
+            return ConditionOperand{isSigned ? ConditionCode::GE : ConditionCode::CS};
+    }
+
+    return std::unexpected(
+        InstructionSelectionError::UnsupportedOperation
+    );
+}
+
+std::expected<GuestBranchTargetOperand, InstructionSelectionError>
+ARM64InstructionSelector::selectBranchTarget(
+    const IROperand&     operand,
+    ARM64MachineIRBlock& block
+) {
+    const auto bits = operandBitWidth(operand);
+    if (bits != 32 && bits != 64) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandWidth
+        );
+    }
+
+    if (const auto* immediate = std::get_if<ir::IRImmediate>(&operand)) {
+        const GuestBranchTargetOperand target{
+            GuestBranchTargetOperand::ImmediateTarget{
+                immediate->value,
+                static_cast<RegisterWidth>(bits)
+            }
+        };
+        if (!target.isValid()) {
+            return std::unexpected(
+                InstructionSelectionError::InvalidImmediate
+            );
+        }
+        return target;
+    }
+
+    const auto reg = selectSource(operand, block);
+    if (!reg) {
+        return std::unexpected(reg.error());
+    }
+
+    return GuestBranchTargetOperand{*reg};
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectBranch(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    const auto& branch = static_cast<const ir::IRBranchInstruction&>(instruction);
+    const auto sources = branch.getSources();
+    if (sources.size() != 4) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperandsLayout
+        );
+    }
+
+    const auto& params = branch.getParameters();
+    if (!std::holds_alternative<ir::IRImmediate>(params.takenTarget) ||
+        !std::holds_alternative<ir::IRImmediate>(params.notTakenTarget)) {
+        return std::unexpected(
+            InstructionSelectionError::UnsupportedOperation
+        );
+    }
+
+    const auto lhsType = operandType(sources[0]);
+    const auto rhsType = operandType(sources[1]);
+    if (!lhsType || !rhsType) {
+        return std::unexpected(
+            InstructionSelectionError::InvalidOperand
+        );
+    }
+
+    const auto condition = selectCondition(params.condition, *lhsType, *rhsType);
+    if (!condition) {
+        return std::unexpected(condition.error());
+    }
+
+    const auto taken = selectBranchTarget(params.takenTarget, block);
+    if (!taken) {
+        return std::unexpected(taken.error());
+    }
+
+    const auto fallthrough = selectBranchTarget(params.notTakenTarget, block);
+    if (!fallthrough) {
+        return std::unexpected(fallthrough.error());
+    }
+
+    const auto lhs = selectSource(sources[0], block);
+    if (!lhs) {
+        return std::unexpected(lhs.error());
+    }
+
+    const auto rhs = selectSource(sources[1], block);
+    if (!rhs) {
+        return std::unexpected(rhs.error());
+    }
+
+    block.append({InstructionOpcode::CMP, {*lhs, *rhs}});
+    block.append({InstructionOpcode::B_COND, {*condition, *taken}});
+    block.append({InstructionOpcode::B, {*fallthrough}});
+    return {};
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectJump(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    const auto sources = instruction.getSources();
+    if (sources.size() != 1) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandsLayout);
+    }
+
+    const auto target = selectBranchTarget(sources.front(), block);
+    if (!target) {
+        return std::unexpected(target.error());
+    }
+
+    const auto opcode = std::holds_alternative<RegisterOperand>(target->target)
+        ? InstructionOpcode::BR : InstructionOpcode::B;
+    block.append({opcode, {*target}});
+    return {};
+}
+
 ARM64InstructionSelector::RegisterSelectionResult
 ARM64InstructionSelector::selectAddress(
     const IROperand&     operand,
@@ -694,7 +865,9 @@ ARM64InstructionSelector::selectLoad(
     const auto accessBits = irBitWidth(params.accessType);
     const auto destinationBits = irBitWidth(destination->type);
     if (accessBits == 0 || destinationBits == 0) {
-        return std::unexpected(InstructionSelectionError::UnsupportedType);
+        return std::unexpected(
+            InstructionSelectionError::UnsupportedType
+        );
     }
 
     using ir::LoadExtension;
@@ -705,7 +878,9 @@ ARM64InstructionSelector::selectLoad(
         (signExtend && accessBits < 32 &&
          (destinationBits == 32 || destinationBits == 64));
     if (!supported) {
-        return std::unexpected(InstructionSelectionError::UnsupportedOperation);
+        return std::unexpected(
+            InstructionSelectionError::UnsupportedOperation
+        );
     }
 
     auto opcode = InstructionOpcode::LDR;
@@ -727,11 +902,21 @@ ARM64InstructionSelector::selectLoad(
 
     auto rt = *rd;
     if (!signExtend && accessBits < 64) {
-        // A W load zero-extends the X view of the same register.
         rt.width = RegisterWidth::W;
     }
 
-    block.append({opcode, {rt, GuestMemoryOperand{*address}}});
+    block.append(
+        ARM64Instruction{
+            opcode,
+            {
+                rt,
+                GuestMemoryOperand{
+                    *address
+                }
+            }
+        }
+    );
+
     return {};
 }
 
@@ -753,11 +938,15 @@ ARM64InstructionSelector::selectStore(
     const auto accessBits = irBitWidth(params.accessType);
     const auto sourceBits = operandBitWidth(sources[0]);
     if (accessBits == 0 || sourceBits == 0) {
-        return std::unexpected(InstructionSelectionError::UnsupportedType);
+        return std::unexpected(
+            InstructionSelectionError::UnsupportedType
+        );
     }
 
     if (params.extension != ir::StoreExtension::NONE || sourceBits < accessBits) {
-        return std::unexpected(InstructionSelectionError::UnsupportedOperation);
+        return std::unexpected(
+            InstructionSelectionError::UnsupportedOperation
+        );
     }
 
     auto opcode = InstructionOpcode::STR;
@@ -778,9 +967,22 @@ ARM64InstructionSelector::selectStore(
     }
 
     rt->width = accessBits == 64 ? RegisterWidth::X : RegisterWidth::W;
-    block.append({opcode, {*rt, GuestMemoryOperand{*address}}});
+    block.append(
+        ARM64Instruction{
+            opcode,
+            {
+                *rt,
+                GuestMemoryOperand{
+                    *address
+                }
+            }
+        }
+    );
+
     return {};
 }
+
+
 
 }
 }

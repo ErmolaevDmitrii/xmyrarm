@@ -41,7 +41,9 @@ ARM64Encoder::encode(
 
     const auto layout = armInstr->getLayout();
     if (layout == OperandLayout::REG_GUEST_MEM ||
-        layout == OperandLayout::REG_GUEST_REG) {
+        layout == OperandLayout::REG_GUEST_REG ||
+        layout == OperandLayout::GUEST_TARGET  ||
+        layout == OperandLayout::COND_GUEST_TARGET) {
         return fail(EncodeError::InvalidOperands);
     }
 

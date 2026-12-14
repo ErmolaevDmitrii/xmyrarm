@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <variant>
+#include <limits>
 
 #include "../../cpu_state.hpp"
 
@@ -159,6 +160,19 @@ struct ImmediateOperand {
     bool isValid(void) const noexcept;
 };
 
+struct GuestBranchTargetOperand {
+    struct ImmediateTarget {
+        // Absolute guest address in the indicated width.
+        std::uint64_t address;
+        RegisterWidth width;
+    };
+
+    std::variant<ImmediateTarget, RegisterOperand> target;
+
+    [[nodiscard]]
+    bool isValid(void) const noexcept;
+};
+
 enum class ConditionCode : std::uint8_t {
     EQ = 0x0, // Equal
     NE = 0x1, // Not equal
@@ -193,7 +207,8 @@ using Operand = std::variant<
     MemoryOperand,
     ConditionOperand,
     GuestMemoryOperand,
-    GuestRegisterOperand
+    GuestRegisterOperand,
+    GuestBranchTargetOperand
 >;
 
 [[nodiscard]]

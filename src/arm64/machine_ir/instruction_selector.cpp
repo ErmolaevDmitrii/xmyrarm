@@ -67,6 +67,9 @@ InstructionSelectionResult
 ARM64InstructionSelector::select(const ir::IRBasicBlock& irBlock) {
     valueMap_.clear();
     auto block = std::make_unique<ARM64MachineIRBlock>();
+    if (!irBlock.isTerminated() && irBlock.getGuestBlockSize() != 0) {
+        block->setGuestFallthroughPC(irBlock.getGuestBlockEndPC());
+    }
 
     for (const auto& instruction : irBlock.getInstructions()) {
         if (!instruction) {

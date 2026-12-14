@@ -2,6 +2,7 @@
 #define ARM64_MACHINE_IR_MACHINE_IR_BLOCK_HPP
 
 #include <vector>
+#include <optional>
 #include <span>
 
 #include "../../machine_ir/machine_ir_block.hpp"
@@ -20,6 +21,23 @@ private:
 
 public:
     ARM64MachineIRBlock(): nextVirtualRegisterId_(0) {}
+
+    void replaceInstructions(Instructions instructions) {
+        instructions_.swap(instructions);
+    }
+
+    [[nodiscard]]
+    std::optional<std::uint64_t> getGuestFallthroughPC() const noexcept {
+        return guestFallthroughPC_;
+    }
+
+    void setGuestFallthroughPC(std::uint64_t pc) noexcept {
+        guestFallthroughPC_ = pc;
+    }
+
+    void clearGuestFallthroughPC() noexcept {
+        guestFallthroughPC_.reset();
+    }
 
     void append(Instruction instruction) {
         instructions_.push_back(std::move(instruction));
@@ -47,6 +65,7 @@ public:
 
     void clear() noexcept override {
         instructions_.clear();
+        clearGuestFallthroughPC();
     }
 
     [[nodiscard]]
@@ -63,6 +82,7 @@ public:
 
 private:
     std::uint32_t nextVirtualRegisterId_;
+    std::optional<std::uint64_t> guestFallthroughPC_;
 };
 
 }

@@ -15,6 +15,8 @@ add_executable(xmyrarm
     src/arm64/encoder/encoder_immediates.cpp
     src/arm64/encoder/encoder.cpp
     src/arm64/machine_ir/instruction_selector.cpp
+    src/arm64/machine_ir/machine_ir_pass_manager.cpp
+    src/arm64/machine_ir/verify_encodable_pass.cpp
     src/macos/memory_allocator.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp

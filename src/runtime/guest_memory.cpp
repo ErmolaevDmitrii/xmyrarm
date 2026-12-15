@@ -32,7 +32,6 @@ GuestMemory::initialize() {
 
     pageSize_ = static_cast<std::size_t>(pageSize);
 
-    // Reserve an additional inaccessible guard page.
     mappedSize_ = addressSpaceSize + pageSize_;
 
     void* memory = mmap(
@@ -91,9 +90,6 @@ GuestMemory::mapRegion(
 
     const std::uint64_t regionEnd = address + size;
 
-
-    // Check whether guest regions overlap.
-
     for (const auto& region : regions_) {
         const auto existingEnd =
             region.address + region.size;
@@ -103,9 +99,6 @@ GuestMemory::mapRegion(
             return std::unexpected(E::RegionOverlap);
         }
     }
-
-
-    // mprotect requires page-aligned addresses.
 
     const std::uint64_t pageStart =
         address - address % pageSize_;
@@ -117,9 +110,6 @@ GuestMemory::mapRegion(
     const std::size_t pageLength =
         pageEnd - pageStart;
 
-
-    // Register the logical memory region.
-
     regions_.push_back(
         GuestMemoryRegion {
             .address     = address,
@@ -127,10 +117,6 @@ GuestMemory::mapRegion(
             .permissions = permissions
         }
     );
-
-
-    // Enable host access to the corresponding pages.
-    // Guest instructions are data from the host's perspective.
 
     if (mprotect(
             memory_ + pageStart,
@@ -143,9 +129,6 @@ GuestMemory::mapRegion(
         return std::unexpected(E::MappingFailed);
     }
 
-
-    // Copy initialized segment contents.
-
     if (!initialData.empty()) {
         std::memcpy(
             memory_ + address,
@@ -153,9 +136,6 @@ GuestMemory::mapRegion(
             initialData.size()
         );
     }
-
-
-    // Zero-initialize the remaining memory (e.g. BSS).
 
     const auto zeroSize =
         size - initialData.size();

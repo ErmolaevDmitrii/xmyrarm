@@ -19,16 +19,9 @@ ARM64MachineIRPassManager::ARM64MachineIRPassManager(
         )
     );
 
-    auto livenessPass =
-        std::make_unique<ARM64RegisterLivenessPass>();
-
-    auto allocationPass =
-        std::make_unique<ARM64RegisterAllocationPass>(
-            *livenessPass
-        );
-
-    addPass(std::move(livenessPass));
-    addPass(std::move(allocationPass));
+    addPass(
+        std::make_unique<ARM64RegisterAllocationPass>()
+    );
 
     addPass(
         std::make_unique<ARM64VerifyEncodablePass>()

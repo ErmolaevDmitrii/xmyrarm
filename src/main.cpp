@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <csignal>
-#include <utility>
+#include <string_view>
 
 #include "elf/elf_parser.hpp"
 
@@ -24,6 +24,8 @@
 #include "runtime/guest_memory.hpp"
 #include "runtime/translator.hpp"
 #include "runtime/execution_engine.hpp"
+#include "runtime/interpreter_block_executor.hpp"
+#include "runtime/jit_block_executor.hpp"
 
 
 using namespace xmyrarm;
@@ -34,6 +36,11 @@ using namespace xmyrarm::runtime;
 
 
 namespace {
+
+enum class ExecutionMode {
+    Interpreter,
+    JIT
+};
 
 constexpr std::uint32_t stackTop = 0x80000000;
 constexpr std::size_t   stackSize = 1ULL << 20;
@@ -194,6 +201,16 @@ initializeGuestStack(
 // ============================================================
 
 void
+printBlockBuildError(const BlockBuildError& error) {
+    std::cerr << "Block build error code: "
+              << static_cast<unsigned>(error.code) << '\n';
+
+    if (error.instructionIndex) {
+        std::cerr << "Guest instruction index: " << *error.instructionIndex << '\n';
+    }
+}
+
+void
 printExecutionError(
     const ExecutionError& error
 ) {
@@ -207,6 +224,24 @@ printExecutionError(
         << "Execution error code: "
         << static_cast<unsigned>(error.code)
         << '\n';
+
+    if (error.blockBuildError) {
+        printBlockBuildError(*error.blockBuildError);
+    }
+
+    if (error.interpretationError) {
+        const auto& irError = *error.interpretationError;
+        std::cerr << "IR execution error code: "
+                  << static_cast<unsigned>(irError.code) << '\n';
+        if (irError.contextError) {
+            std::cerr << "IR context error code: "
+                      << static_cast<unsigned>(*irError.contextError) << '\n';
+        }
+        if (irError.memoryError) {
+            std::cerr << "Guest memory error code: "
+                      << static_cast<unsigned>(*irError.memoryError) << '\n';
+        }
+    }
 
     if (!error.translationError) {
         return;
@@ -227,7 +262,9 @@ printExecutionError(
         << std::dec
         << '\n';
 
-    if (translationError.instructionIndex) {
+    if (translationError.blockBuildError) {
+        printBlockBuildError(*translationError.blockBuildError);
+    } else if (translationError.instructionIndex) {
         std::cerr
             << "Instruction index: "
             << *translationError.instructionIndex
@@ -248,6 +285,47 @@ printExecutionError(
     }
 }
 
+int
+runGuest(BlockExecutor& executor, CPUState& cpuState) {
+    ExecutionEngine engine{executor};
+    auto result = engine.runProgram(cpuState);
+
+    if (!result) {
+        printExecutionError(result.error());
+        return EXIT_FAILURE;
+    }
+
+    return static_cast<int>(*result & 0xFFu);
+}
+
+int
+runJIT(
+    RV32IM_ZbbCPUState& cpuState,
+    GuestMemory& guestMemory,
+    RV32IM_ZbbDecoder& decoder,
+    RV32IM_ZbbIRLifter& irLifter
+) {
+    MacOSMemoryAllocator memoryAllocator(jitMemorySize);
+    if (memoryAllocator.getCapacity() != jitMemorySize) {
+        std::cerr << "JIT memory allocation failed\n";
+        return EXIT_FAILURE;
+    }
+
+    const auto registersOffset = cpuState.getRegisterOffset(0);
+    if (!registersOffset) {
+        std::cerr << "Guest register storage offset unavailable\n";
+        return EXIT_FAILURE;
+    }
+
+    ARM64InstructionSelector instructionSelector;
+    ARM64Encoder encoder;
+    ARM64MachineIRPassManager passManager{*registersOffset, cpuState.getPCOffset()};
+    Translator translator{decoder, irLifter, instructionSelector, passManager,
+                          encoder, memoryAllocator};
+    JITBlockExecutor executor{translator, guestMemory};
+    return runGuest(executor, cpuState);
+}
+
 }
 
 
@@ -259,12 +337,28 @@ int main(int argc, char** argv) {
 
     // 1. Validate command-line arguments.
 
-    if (argc < 2) {
-        std::cerr
-            << "Usage: "
-            << argv[0]
-            << " <riscv-elf> [arguments...]\n";
+    ExecutionMode mode = ExecutionMode::Interpreter;
+    int guestIndex = 1;
+    if (guestIndex < argc) {
+        const std::string_view option = argv[guestIndex];
+        if (option == "--mode=jit") {
+            mode = ExecutionMode::JIT;
+            ++guestIndex;
+        } else if (option == "--mode=interpreter") {
+            ++guestIndex;
+        }
+    }
 
+    if (guestIndex < argc && std::string_view(argv[guestIndex]) == "--") {
+        ++guestIndex;
+    } else if (guestIndex < argc && std::string_view(argv[guestIndex]).starts_with("--")) {
+        std::cerr << "Invalid emulator option: " << argv[guestIndex] << '\n';
+        return EXIT_FAILURE;
+    }
+
+    if (guestIndex >= argc) {
+        std::cerr << "Usage: " << argv[0]
+                  << " [--mode=interpreter|--mode=jit] [--] <riscv-elf> [arguments...]\n";
         return EXIT_FAILURE;
     }
 
@@ -279,7 +373,7 @@ int main(int argc, char** argv) {
 
     elf::ELFParser elfParser;
 
-    auto elfResult = elfParser.parse(argv[1]);
+    auto elfResult = elfParser.parse(argv[guestIndex]);
 
     if (!elfResult) {
         std::cerr
@@ -367,14 +461,13 @@ int main(int argc, char** argv) {
 
     // 6. Initialize the guest stack.
     //
-    // argv[0] belongs to xmyrarm itself.
-    // argv[1] is the guest executable name.
+    // The guest receives the ELF path as argv[0].
 
     if (!initializeGuestStack(
             guestMemory,
             cpuState,
-            argc - 1,
-            argv + 1
+            argc - guestIndex,
+            argv + guestIndex
         )) {
 
         std::cerr
@@ -384,81 +477,13 @@ int main(int argc, char** argv) {
     }
 
 
-    // 7. Initialize executable JIT memory.
-    MacOSMemoryAllocator memoryAllocator(jitMemorySize);
-
-    if (memoryAllocator.getCapacity() != jitMemorySize) {
-        std::cerr
-            << "JIT memory allocation failed\n";
-
-        return EXIT_FAILURE;
+    RV32IM_ZbbDecoder decoder;
+    RV32IM_ZbbIRLifter irLifter;
+    if (mode == ExecutionMode::JIT) {
+        return runJIT(cpuState, guestMemory, decoder, irLifter);
     }
 
-
-    // 8. Initialize compiler components.
-
-    RV32IM_ZbbDecoder         decoder;
-    RV32IM_ZbbIRLifter        irLifter;
-    ARM64InstructionSelector  instructionSelector;
-    ARM64Encoder              encoder;
-
-
-    // 9. Obtain the guest register storage offset.
-
-    const auto registersOffset =
-        cpuState.getRegisterOffset(0);
-
-    if (!registersOffset) {
-        std::cerr << "Guest register storage offset unavailable\n";
-        return EXIT_FAILURE;
-    }
-
-
-    // 10. Configure Machine IR passes.
-
-    ARM64MachineIRPassManager passManager{
-        *registersOffset,
-        cpuState.getPCOffset()
-    };
-
-
-    // 11. Initialize translator.
-
-    Translator translator {
-        decoder,
-        irLifter,
-        instructionSelector,
-        passManager,
-        encoder,
-        memoryAllocator
-    };
-
-
-    // 12. Initialize execution engine.
-
-    ExecutionEngine engine {
-        translator,
-        guestMemory
-    };
-
-
-    // 13. Execute guest program.
-
-    auto executionResult =
-        engine.runProgram(cpuState);
-
-    if (!executionResult) {
-        printExecutionError(
-            executionResult.error()
-        );
-
-        return EXIT_FAILURE;
-    }
-
-
-    // 14. Return guest program exit status.
-
-    return static_cast<int>(
-        *executionResult & 0xFFu
-    );
+    RV32BlockLifter blockLifter{decoder, irLifter};
+    InterpreterBlockExecutor executor{blockLifter, guestMemory};
+    return runGuest(executor, cpuState);
 }

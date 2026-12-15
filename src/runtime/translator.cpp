@@ -1,15 +1,11 @@
 #include "runtime/translator.hpp"
-#include "runtime/guest_memory.hpp"
-#include "ir/lifter/ir_block_builder.hpp"
+
+#include <optional>
+#include <span>
+#include <utility>
 
 namespace xmyrarm {
 namespace runtime {
-
-namespace {
-
-constexpr std::size_t guestInstructionSize = 4;
-
-}
 
 Translator::Translator(
     RV32IM_ZbbDecoder&         decoder,
@@ -19,8 +15,7 @@ Translator::Translator(
     ARM64Encoder&              encoder,
     MacOSMemoryAllocator&      memoryAllocator
 ) noexcept :
-    decoder_             ( decoder             ),
-    irLifter_            ( irLifter            ),
+    blockLifter_         ( decoder, irLifter   ),
     instructionSelector_ ( instructionSelector ),
     passManager_         ( passManager         ),
     encoder_             ( encoder             ),
@@ -35,16 +30,24 @@ Translator::translate(
     std::optional<std::size_t> instructionLimit;
 
     while (true) {
-        auto block = buildBlock(guestPC, memory, instructionLimit);
+        auto block = blockLifter_.build(guestPC, memory, instructionLimit);
         if (!block) {
+            using B = BlockBuildErrorCode;
+            using T = TranslationErrorCode;
             const auto& error = block.error();
-            if (error.code == TranslationErrorCode::BlockBuildingFailed &&
-                error.instructionIndex.value_or(0) > 0) {
-                // Execute the valid prefix before retrying the failed instruction at its PC.
-                instructionLimit = error.instructionIndex;
-                continue;
+            auto code = T::BlockBuildingFailed;
+            if (error.code == B::InvalidGuestPC) {
+                code = T::InvalidGuestPC;
+            } else if (error.code == B::EmptyBlock) {
+                code = T::EmptyIRBlock;
             }
-            return std::unexpected(error);
+
+            return std::unexpected(TranslationError{
+                .code = code,
+                .guestPC = error.guestPC,
+                .instructionIndex = error.instructionIndex,
+                .blockBuildError = error
+            });
         }
 
         auto result = translateBlock(*block);
@@ -53,7 +56,7 @@ Translator::translate(
             return result;
         }
 
-        const auto instructionCount = block->getGuestBlockSize() / guestInstructionSize;
+        const auto instructionCount = block->getGuestBlockSize() / RV32BlockLifter::instructionSize;
         if (!isRegisterAllocationFailure(result.error()) ||
             instructionCount == 1) {
             return result;
@@ -71,109 +74,6 @@ Translator::isRegisterAllocationFailure(
            error.passError.has_value() &&
            error.passError->code ==
                arm64::PassErrorCode::RegisterPressureExceeded;
-}
-
-Translator::BlockBuildResult
-Translator::buildBlock(
-    std::uint64_t      guestPC,
-    const GuestMemory& memory,
-    std::optional<std::size_t> instructionLimit
-) {
-    using E = TranslationErrorCode;
-    using ir::IRBasicBlock;
-
-    if (guestPC > std::numeric_limits<std::uint32_t>::max() ||
-        guestPC % guestInstructionSize != 0) {
-        return std::unexpected(
-            TranslationError {
-                .code    = E::InvalidGuestPC,
-                .guestPC = guestPC
-            }
-        );
-    }
-
-    IRBasicBlock   irBlock(guestPC);
-    IRBlockBuilder builder(irBlock);
-
-    std::uint32_t pc =
-        static_cast<std::uint32_t>(guestPC);
-
-    for (std::size_t index = 0;
-         !instructionLimit || index < *instructionLimit;
-         ++index) {
-
-        auto bytesResult = memory.fetch(
-            pc,
-            guestInstructionSize
-        );
-
-        if (!bytesResult) {
-            return std::unexpected(
-                TranslationError {
-                    .code             = E::BlockBuildingFailed,
-                    .guestPC          = pc,
-                    .instructionIndex = index
-                }
-            );
-        }
-
-        auto decodeResult = decoder_.decode(
-            *bytesResult
-        );
-
-        if (!decodeResult || !*decodeResult) {
-            return std::unexpected(
-                TranslationError {
-                    .code             = E::BlockBuildingFailed,
-                    .guestPC          = pc,
-                    .instructionIndex = index
-                }
-            );
-        }
-
-        const auto& instruction = **decodeResult;
-
-        auto liftResult = irLifter_.lift(
-            instruction,
-            pc,
-            builder
-        );
-
-        if (!liftResult) {
-            return std::unexpected(
-                TranslationError {
-                    .code             = E::BlockBuildingFailed,
-                    .guestPC          = pc,
-                    .instructionIndex = index
-                }
-            );
-        }
-
-        irBlock.advanceGuestSize(
-            guestInstructionSize
-        );
-
-        pc += guestInstructionSize;
-
-        if (builder.isTerminated()) {
-            break;
-        }
-        if (pc == 0) {
-            builder.emitJump(builder.createImmediate(ir::IRType::U32, pc));
-            break;
-        }
-    }
-
-    if (irBlock.getGuestBlockSize() == 0) {
-        return std::unexpected(
-            TranslationError {
-                .code    = E::EmptyIRBlock,
-                .guestPC = guestPC
-            }
-        );
-    }
-
-    return irBlock;
 }
 
 TranslationResult

@@ -3,36 +3,13 @@
 
 #include <cstdint>
 #include <expected>
-#include <optional>
-#include <utility>
 
-#include "translation_cache.hpp"
-#include "translator.hpp"
-#include "guest_memory.hpp"
+#include "block_executor.hpp"
 #include "syscall_handler.hpp"
 #include "../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace runtime {
-
-enum class ExecutionErrorCode : std::uint8_t {
-    TranslationFailed,
-    InvalidTranslationBlock,
-    UnexpectedBlockExit
-};
-
-struct ExecutionError {
-    ExecutionErrorCode code;
-
-    std::uint64_t guestPC{};
-
-    std::optional<TranslationError> translationError{};
-};
-
-using ExecutionResult = std::expected<
-    BlockExitReason,
-    ExecutionError
->;
 
 using ProgramExecutionResult = std::expected<
     std::uint32_t,
@@ -41,13 +18,8 @@ using ProgramExecutionResult = std::expected<
 
 class ExecutionEngine final {
 public:
-    explicit ExecutionEngine(
-        Translator&  translator,
-        GuestMemory& memory
-    ) noexcept :
-        translator_( translator ),
-        memory_    ( memory     )
-    {}
+    explicit ExecutionEngine(BlockExecutor& executor) noexcept
+        : executor_(executor) {}
 
     [[nodiscard]]
     ExecutionResult step(
@@ -64,16 +36,9 @@ public:
         CPUState& cpuState
     );
 
-    [[nodiscard]]
-    const TranslationCache& getCache(void) const noexcept {
-        return cache_;
-    }
-
 private:
-    Translator&      translator_;
-    GuestMemory&     memory_;
-    TranslationCache cache_;
-    SyscallHandler   syscallHandler_;
+    BlockExecutor& executor_;
+    SyscallHandler syscallHandler_;
 };
 
 }

@@ -1,5 +1,7 @@
 #include "runtime/execution_engine.hpp"
 
+#include <utility>
+
 namespace xmyrarm {
 namespace runtime {
 
@@ -7,61 +9,8 @@ ExecutionResult
 ExecutionEngine::step(
     CPUState& cpuState
 ) {
-    using E = ExecutionErrorCode;
-
-    const std::uint64_t guestPC =
-        cpuState.getPC();
-
-    const TranslationBlock* block =
-        cache_.find(guestPC);
-
-    if (block == nullptr) {
-        auto translationResult =
-            translator_.translate(
-                guestPC,
-                memory_
-            );
-
-        if (!translationResult) {
-            return std::unexpected(
-                ExecutionError {
-                    .code    = E::TranslationFailed,
-                    .guestPC = guestPC,
-
-                    .translationError = std::move(
-                        translationResult.error()
-                    )
-                }
-            );
-        }
-
-        const auto& translatedBlock =
-            *translationResult;
-
-        if (translatedBlock.getGuestStartPC() != guestPC ||
-            translatedBlock.getGuestSize() == 0 ||
-            translatedBlock.getHostSize() == 0 ||
-            translatedBlock.getEntry() == nullptr) {
-
-            return std::unexpected(
-                ExecutionError {
-                    .code    = E::InvalidTranslationBlock,
-                    .guestPC = guestPC
-                }
-            );
-        }
-
-        block = &cache_.insert(
-            std::move(*translationResult)
-        );
-    }
-
-    return block->execute(
-        cpuState,
-        memory_.data()
-    );
+    return executor_.step(cpuState);
 }
-
 
 ExecutionResult
 ExecutionEngine::run(
@@ -103,7 +52,7 @@ ExecutionEngine::runProgram(
                 auto syscallResult =
                     syscallHandler_.handle(
                         cpuState,
-                        memory_
+                        executor_.memory()
                     );
 
                 if (syscallResult.has_value()) {

@@ -2275,36 +2275,24 @@ RV32IM_ZbbIRLifter::liftJal(
         );
     }
 
-    IROperand zero = builder.createImmediate(
-        IRType::U32,
-        0
-    );
-
-    IROperand linkValue = builder.createImmediate(
-        IRType::U32,
-        static_cast<std::uint32_t>(guestInstructionPC + 4)
-    );
-
-    IRValue link = builder.emitArithmetic(
-        ArithmeticOp::ADD,
-        IRType::U32,
-        zero,
-        linkValue
-    );
-
-    WriteRegister(
-        rd,
-        link,
-        builder
-    );
-
     IRImmediate jumpAddr = builder.createImmediate(
         IRType::U32,
         static_cast<std::uint32_t>(guestInstructionPC + imm.i32)
     );
 
+    const IRValue link = builder.emitArithmetic(
+        ArithmeticOp::ADD,
+        IRType::U32,
+        builder.createImmediate(IRType::U32, 0),
+        builder.createImmediate(IRType::U32, static_cast<std::uint32_t>(guestInstructionPC + 4))
+    );
+
     builder.emitJump(
-        jumpAddr
+        jumpAddr,
+        ir::IRJumpLink{
+            .destination = {rd, IRType::U32},
+            .returnAddress = link
+        }
     );
 
     return {};
@@ -2367,31 +2355,19 @@ RV32IM_ZbbIRLifter::liftJalr(
         jumpMask
     );
 
-    IROperand zero = builder.createImmediate(
-        IRType::U32,
-        0
-    );
-
-    IROperand linkValue = builder.createImmediate(
-        IRType::U32,
-        static_cast<std::uint32_t>(guestInstructionPC + 4)
-    );
-
-    IRValue link = builder.emitArithmetic(
+    const IRValue link = builder.emitArithmetic(
         ArithmeticOp::ADD,
         IRType::U32,
-        zero,
-        linkValue
-    );
-
-    WriteRegister(
-        rd,
-        link,
-        builder
+        builder.createImmediate(IRType::U32, 0),
+        builder.createImmediate(IRType::U32, static_cast<std::uint32_t>(guestInstructionPC + 4))
     );
 
     builder.emitJump(
-        jumpAddr
+        jumpAddr,
+        ir::IRJumpLink{
+            .destination = {rd, IRType::U32},
+            .returnAddress = link
+        }
     );
 
     return {};

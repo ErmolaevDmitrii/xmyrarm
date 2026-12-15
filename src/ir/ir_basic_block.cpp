@@ -11,6 +11,10 @@ IRBasicBlock::append(IRInstructionPtr instruction) {
         return false;
     }
 
+    if (instruction) {
+        instruction->guestPC_ = getGuestBlockEndPC();
+    }
+
     instructions_.push_back(
         std::move(instruction)
     );

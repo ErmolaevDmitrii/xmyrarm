@@ -38,8 +38,13 @@ add_executable(xmyrarm
     src/ir/lifter/ir_block_builder.cpp
     src/runtime/execution_engine.cpp
     src/runtime/guest_memory.cpp
+    src/runtime/interpreter_block_executor.cpp
+    src/runtime/jit_block_executor.cpp
+    src/runtime/rv32_block_lifter.cpp
     src/runtime/syscall_handler.cpp
     src/runtime/translator.cpp
+    src/ir_interpreter/ir_interpreter_context.cpp
+    src/ir_interpreter/ir_interpreter.cpp
 )
 
 target_include_directories(xmyrarm PRIVATE include)

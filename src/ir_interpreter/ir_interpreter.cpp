@@ -30,6 +30,31 @@ using OperationResult = std::expected<
 >;
 
 [[nodiscard]]
+IRExecutionError
+toExecutionError(
+    IRExecutionContextError error
+) noexcept {
+    auto code = IRExecutionErrorCode::InvalidOperand;
+
+    switch (error) {
+        case IRExecutionContextError::UndefinedSSAValue:
+            code = IRExecutionErrorCode::UndefinedSSAValue;
+            break;
+        case IRExecutionContextError::DuplicateSSAValue:
+            code = IRExecutionErrorCode::DuplicateSSAValue;
+            break;
+        case IRExecutionContextError::ValueTypeMismatch:
+            code = IRExecutionErrorCode::SSAValueTypeMismatch;
+            break;
+    }
+
+    return IRExecutionError{
+        .code = code,
+        .contextError = error
+    };
+}
+
+[[nodiscard]]
 unsigned getTypeBitWidth(IRType type) noexcept {
     switch (type) {
         case IRType::I8:
@@ -101,24 +126,16 @@ std::int64_t interpretSigned(
 }
 
 [[nodiscard]]
-OperandResult resolveOperand(
+IRExecutionContext::GetValueResult resolveOperand(
     const IROperand&          operand,
     const IRExecutionContext& context
 ) {
     return std::visit(
-        [&context](const auto& source) -> OperandResult {
+        [&context](const auto& source) -> IRExecutionContext::GetValueResult {
             using T = std::decay_t<decltype(source)>;
 
             if constexpr (std::is_same_v<T, IRValue>) {
-                auto result = context.getValue(source);
-
-                if (!result) {
-                    return std::unexpected(
-                        HelperError{result.error()}
-                    );
-                }
-
-                return *result;
+                return context.getValue(source);
             }
             else if constexpr (
                 std::is_same_v<T, IRImmediate>
@@ -135,23 +152,15 @@ OperandResult resolveOperand(
 
 
 [[nodiscard]]
-OperationResult defineDestination(
+IRExecutionContext::DefineValueResult defineDestination(
     const IRValue&      destination,
     std::uint64_t       value,
     IRExecutionContext& context
 ) {
-    auto result = context.defineValue(
+    return context.defineValue(
         destination,
         truncateToType(value, destination.type)
     );
-
-    if (!result) {
-        return std::unexpected(
-            HelperError{result.error()}
-        );
-    }
-
-    return {};
 }
 
 [[nodiscard]]
@@ -308,6 +317,260 @@ OperationResult writeMemory(
 }
 
 }
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeArithmetic(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::ArithmeticOp;
+    using ir::IRArithmeticInstruction;
+
+    const auto& arithmetic =
+        static_cast<const IRArithmeticInstruction&>(instruction);
+
+    const auto sources     = arithmetic.getSources();
+    const auto destination = arithmetic.getDestination();
+
+    if (sources.size() != 2 || !destination.has_value()) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const unsigned bits = getTypeBitWidth(destination->type);
+
+    if (bits == 0) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const auto getOperandWidth = [](const ir::IROperand& operand) {
+        return std::visit(
+            [](const auto& value) {
+                return getTypeBitWidth(value.type);
+            },
+            operand
+        );
+    };
+
+    if (getOperandWidth(sources[0]) != bits ||
+        getOperandWidth(sources[1]) != bits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto lhsResult = resolveOperand(sources[0], context);
+
+    if (!lhsResult) {
+        return std::unexpected(toExecutionError(lhsResult.error()));
+    }
+
+    auto rhsResult = resolveOperand(sources[1], context);
+
+    if (!rhsResult) {
+        return std::unexpected(toExecutionError(rhsResult.error()));
+    }
+
+    const std::uint64_t mask = getTypeMask(destination->type);
+
+    const std::uint64_t lhs =
+        truncateToType(*lhsResult, destination->type);
+
+    const std::uint64_t rhs =
+        truncateToType(*rhsResult, destination->type);
+
+    const std::uint64_t signBit =
+        UINT64_C(1) << (bits - 1);
+
+    std::uint64_t result = 0;
+
+    const auto multiplyHighUnsigned = [](
+        std::uint64_t a,
+        std::uint64_t b,
+        unsigned width
+    ) -> std::uint64_t {
+
+        if (width < 64) {
+            return (a * b) >> width;
+        }
+
+        constexpr std::uint64_t limbMask = 0xFFFFFFFFULL;
+
+        const std::uint64_t aLow  = a & limbMask;
+        const std::uint64_t aHigh = a >> 32;
+
+        const std::uint64_t bLow  = b & limbMask;
+        const std::uint64_t bHigh = b >> 32;
+
+        const std::uint64_t p0 = aLow * bLow;
+        const std::uint64_t p1 = aLow * bHigh;
+        const std::uint64_t p2 = aHigh * bLow;
+        const std::uint64_t p3 = aHigh * bHigh;
+
+        const std::uint64_t middle =
+            (p0 >> 32) +
+            (p1 & limbMask) +
+            (p2 & limbMask);
+
+        return p3 +
+               (p1 >> 32) +
+               (p2 >> 32) +
+               (middle >> 32);
+    };
+
+    switch (arithmetic.getOperation()) {
+        case ArithmeticOp::ADD:
+            result = lhs + rhs;
+            break;
+        case ArithmeticOp::SUB:
+            result = lhs - rhs;
+            break;
+        case ArithmeticOp::MUL:
+            result = lhs * rhs;
+            break;
+
+        case ArithmeticOp::MUL_HIGH_UNSIGNED:
+            result = multiplyHighUnsigned(lhs, rhs, bits);
+            break;
+        case ArithmeticOp::MUL_HIGH_SIGNED: {
+            result = multiplyHighUnsigned(lhs, rhs, bits);
+
+            if ((lhs & signBit) != 0) {
+                result -= rhs;
+            }
+
+            if ((rhs & signBit) != 0) {
+                result -= lhs;
+            }
+
+            break;
+        }
+        case ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED: {
+            result = multiplyHighUnsigned(lhs, rhs, bits);
+
+            if ((lhs & signBit) != 0) {
+                result -= rhs;
+            }
+
+            break;
+        }
+
+        case ArithmeticOp::SDIV: {
+            if (rhs == 0) {
+                result = mask;
+                break;
+            }
+
+            if (lhs == signBit && rhs == mask) {
+                result = signBit;
+                break;
+            }
+
+            const auto signedLhs =
+                interpretSigned(lhs, destination->type);
+
+            const auto signedRhs =
+                interpretSigned(rhs, destination->type);
+
+            result = static_cast<std::uint64_t>(
+                signedLhs / signedRhs
+            );
+
+            break;
+        }
+        case ArithmeticOp::SREM: {
+            if (rhs == 0) {
+                result = lhs;
+                break;
+            }
+
+            if (lhs == signBit && rhs == mask) {
+                result = 0;
+                break;
+            }
+
+            const auto signedLhs =
+                interpretSigned(lhs, destination->type);
+
+            const auto signedRhs =
+                interpretSigned(rhs, destination->type);
+
+            result = static_cast<std::uint64_t>(
+                signedLhs % signedRhs
+            );
+
+            break;
+        }
+        case ArithmeticOp::UDIV:
+            result = (rhs == 0)
+                ? mask
+                : lhs / rhs;
+            break;
+        case ArithmeticOp::UREM:
+            result = (rhs == 0)
+                ? lhs
+                : lhs % rhs;
+            break;
+
+        case ArithmeticOp::SMIN: {
+            const auto signedLhs =
+                interpretSigned(lhs, destination->type);
+
+            const auto signedRhs =
+                interpretSigned(rhs, destination->type);
+
+            result = (signedLhs < signedRhs)
+                ? lhs
+                : rhs;
+
+            break;
+        }
+        case ArithmeticOp::SMAX: {
+            const auto signedLhs =
+                interpretSigned(lhs, destination->type);
+
+            const auto signedRhs =
+                interpretSigned(rhs, destination->type);
+
+            result = (signedLhs > signedRhs)
+                ? lhs
+                : rhs;
+
+            break;
+        }
+
+        case ArithmeticOp::UMIN:
+            result = (lhs < rhs) ? lhs : rhs;
+            break;
+        case ArithmeticOp::UMAX:
+            result = (lhs > rhs) ? lhs : rhs;
+            break;
+
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        result & mask,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(toExecutionError(destinationResult.error()));
+    }
+
+    return IRExecutionResult {
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+
 
 }
 }

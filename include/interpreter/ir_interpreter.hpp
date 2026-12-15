@@ -133,21 +133,6 @@ private:
         IRExecutionContext&  context
     ) const;
 
-    // Operand handling
-
-    [[nodiscard]]
-    OperandResult resolveOperand(
-        const IROperand&          operand,
-        const IRExecutionContext& context
-    ) const;
-
-    [[nodiscard]]
-    OperationResult defineDestination(
-        const IRValue&      destination,
-        std::uint64_t       value,
-        IRExecutionContext& context
-    ) const;
-
     // Guest register handling
 
     [[nodiscard]]
@@ -162,30 +147,6 @@ private:
         std::uint64_t          value,
         IRExecutionContext&    context
     ) const;
-
-    // Type handling
-
-    [[nodiscard]]
-    static unsigned getTypeBitWidth(
-        IRType type
-    ) noexcept;
-
-    [[nodiscard]]
-    static std::uint64_t getTypeMask(
-        IRType type
-    ) noexcept;
-
-    [[nodiscard]]
-    static std::uint64_t truncateToType(
-        std::uint64_t value,
-        IRType type
-    ) noexcept;
-
-    [[nodiscard]]
-    static std::int64_t interpretSigned(
-        std::uint64_t value,
-        IRType type
-    ) noexcept;
 };
 
 }

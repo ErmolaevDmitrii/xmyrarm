@@ -53,6 +53,12 @@ private:
     );
 
     [[nodiscard]]
+    SelectionResult selectBitManipulation(
+        const IRInstruction& instruction,
+        ARM64MachineIRBlock& block
+    );
+
+    [[nodiscard]]
     SelectionResult
     selectReadRegister(
         const IRInstruction& instruction,

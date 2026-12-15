@@ -9,6 +9,9 @@
 #include <type_traits>
 #include <limits>
 #include <bit>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include "../ir/ir_instruction.hpp"
 #include "ir_execution_context.hpp"
@@ -26,6 +29,8 @@ using ir::IRImmediate;
 using ir::IROperand;
 using ir::IRInstruction;
 using ir::IRBasicBlock;
+
+class PreparedIRBlock;
 
 class IRInterpreter {
 public:
@@ -50,96 +55,132 @@ public:
         IRExecutionContext& context
     ) const;
 
-private:
-    // Block execution handler
+    [[nodiscard]]
+    PreparedIRBlock prepare(IRBasicBlock block) const;
 
     [[nodiscard]]
-    ExecutionResult executeBlock(
-        const ir::IRBasicBlock& block,
+    ExecutionResult execute(
+        const PreparedIRBlock& block,
         IRExecutionContext& context
     ) const;
 
-    // Instruction dispatcher
+private:
+    friend class PreparedIRBlock;
 
-    [[nodiscard]]
-    ExecutionResult executeInstruction(
-        const IRInstruction& instruction,
-        IRExecutionContext&  context
+    enum class ExecutionMode { Checked, Validate, Prepared };
+
+    using InstructionHandler = ExecutionResult (IRInterpreter::*)(
+        const IRInstruction&, IRExecutionContext*
     ) const;
 
-    // Instruction handlers
+    struct InstructionHandlers {
+        InstructionHandler checked;
+        InstructionHandler validate;
+        InstructionHandler prepared;
+    };
 
-    [[nodiscard]]
+    static std::expected<InstructionHandlers, IRExecutionErrorCode>
+    getHandlers(const IRInstruction& instruction);
+
+    ExecutionResult executeBlock(
+        const IRBasicBlock& block,
+        IRExecutionContext& context
+    ) const;
+
+    template<ExecutionMode Mode>
     ExecutionResult executeReadRegister(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeWriteRegister(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeArithmetic(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeLogic(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeShift(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeCompare(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeBranch(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeJump(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeLoad(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeStore(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeSystem(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
 
-    [[nodiscard]]
+    template<ExecutionMode Mode>
     ExecutionResult executeBitManipulation(
         const IRInstruction& instruction,
-        IRExecutionContext&  context
+        IRExecutionContext*  executionContext
     ) const;
+
+};
+
+class PreparedIRBlock {
+public:
+    PreparedIRBlock(PreparedIRBlock&&) noexcept = default;
+    PreparedIRBlock& operator=(PreparedIRBlock&&) noexcept = default;
+
+private:
+    friend class IRInterpreter;
+
+    explicit PreparedIRBlock(IRBasicBlock block)
+        : block_(std::move(block))
+    {}
+
+    struct Entry {
+        const IRInstruction* instruction;
+        IRInterpreter::InstructionHandler handler;
+        std::uint64_t guestPC;
+    };
+
+    IRBasicBlock block_;
+    std::optional<std::vector<Entry>> entries_;
 };
 
 }

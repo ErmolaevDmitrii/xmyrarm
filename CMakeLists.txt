@@ -41,6 +41,7 @@ add_executable(xmyrarm
     src/runtime/syscall_handler.cpp
     src/runtime/translator.cpp
     src/ir_interpreter/ir_interpreter_context.cpp
+    src/ir_interpreter/ir_interpreter.cpp
 )
 
 target_include_directories(xmyrarm PRIVATE include)

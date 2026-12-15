@@ -47,6 +47,11 @@ public:
         return memory_;
     }
 
+    [[nodiscard]]
+    const GuestMemory& memory() const noexcept {
+        return memory_;
+    }
+
     using GetValueResult = std::expected<
         std::uint64_t,
         IRExecutionContextError

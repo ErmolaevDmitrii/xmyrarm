@@ -3,7 +3,11 @@
 #define INTERPRETER_IR_INTERPRETER_HPP
 
 #include <cstdint>
+#include <cstddef>
 #include <expected>
+#include <variant>
+#include <type_traits>
+#include <limits>
 
 #include "../ir/ir_instruction.hpp"
 #include "ir_execution_context.hpp"
@@ -17,6 +21,7 @@ namespace interpreter {
 using ir::IRGuestRegister;
 using ir::IRType;
 using ir::IRValue;
+using ir::IRImmediate;
 using ir::IROperand;
 using ir::IRInstruction;
 using ir::IRBasicBlock;

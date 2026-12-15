@@ -236,6 +236,21 @@ RV32IDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexce
     const std::uint8_t funct3 = decodeFunct3(word);
     const std::uint8_t funct7 = decodeFunct7(word);
 
+    if (funct7 == 0x01) {
+        switch (funct3) {
+            case 0b000: return InstructionOpcode::MUL;
+            case 0b001: return InstructionOpcode::MULH;
+            case 0b010: return InstructionOpcode::MULHSU;
+            case 0b011: return InstructionOpcode::MULHU;
+            case 0b100: return InstructionOpcode::DIV;
+            case 0b101: return InstructionOpcode::DIVU;
+            case 0b110: return InstructionOpcode::REM;
+            case 0b111: return InstructionOpcode::REMU;
+
+            default: return std::nullopt;
+        }
+    }
+
     switch (funct3) {
         case 0x0:
             if (funct7 == 0x00)
@@ -362,6 +377,14 @@ RV32IDecoder::decodeOperands(
         case InstructionOpcode::SRA:
         case InstructionOpcode::OR:
         case InstructionOpcode::AND:
+        case InstructionOpcode::MUL:
+        case InstructionOpcode::MULH:
+        case InstructionOpcode::MULHSU:
+        case InstructionOpcode::MULHU:
+        case InstructionOpcode::DIV:
+        case InstructionOpcode::DIVU:
+        case InstructionOpcode::REM:
+        case InstructionOpcode::REMU:
             return Operands{
                 .rd  = decodeRd (word),
                 .rs1 = decodeRs1(word),

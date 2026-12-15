@@ -105,7 +105,17 @@ enum class InstructionOpcode : std::uint8_t {
 
     // System instructions (I-type)
     ECALL,
-    EBREAK
+    EBREAK,
+
+    // Integer multiplication and division (M extension)
+    MUL,
+    MULH,
+    MULHSU,
+    MULHU,
+    DIV,
+    DIVU,
+    REM,
+    REMU,
 };
 
 class RV32IInstruction final : public Instruction {

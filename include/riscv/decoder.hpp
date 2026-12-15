@@ -13,7 +13,7 @@
 namespace xmyrarm {
 namespace riscv {
 
-class RV32IDecoder final : public Decoder {
+class RV32IMDecoder final : public Decoder {
 public:
     DecodeResult decode(
         std::span<const std::uint8_t> bytes

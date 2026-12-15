@@ -167,7 +167,7 @@ initializeGuestStack(
     }
 
 
-    // Store RV32I little-endian stack words.
+    // Store RV32 little-endian stack words.
 
     for (std::size_t index = 0;
          index < stackWords.size();
@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
 
     // 5. Initialize guest CPU state.
 
-    RV32ICPUState cpuState{};
+    RV32IMCPUState cpuState{};
 
     cpuState.setPC(
         elfImage.entryPoint
@@ -397,8 +397,8 @@ int main(int argc, char** argv) {
 
     // 8. Initialize compiler components.
 
-    RV32IDecoder              decoder;
-    RV32IIRLifter             irLifter;
+    RV32IMDecoder             decoder;
+    RV32IMIRLifter            irLifter;
     ARM64InstructionSelector  instructionSelector;
     ARM64Encoder              encoder;
 

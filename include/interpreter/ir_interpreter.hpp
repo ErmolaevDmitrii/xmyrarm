@@ -8,6 +8,7 @@
 #include <variant>
 #include <type_traits>
 #include <limits>
+#include <bit>
 
 #include "../ir/ir_instruction.hpp"
 #include "ir_execution_context.hpp"

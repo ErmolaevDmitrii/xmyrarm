@@ -852,5 +852,478 @@ IRInterpreter::executeWriteRegister(
     };
 }
 
+IRInterpreter::ExecutionResult
+IRInterpreter::executeLogic(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::LogicOp;
+    using ir::IRLogicInstruction;
+
+    const auto& logical =
+        static_cast<const IRLogicInstruction&>(instruction);
+
+    const auto sources     = logical.getSources();
+    const auto destination = logical.getDestination();
+
+    if (sources.size() != 2 || !destination) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const unsigned bits = getTypeBitWidth(destination->type);
+
+    if (bits == 0 ||
+        getTypeBitWidth(std::visit(
+            [](const auto& value) { return value.type; },
+            sources[0]
+        )) != bits ||
+        getTypeBitWidth(std::visit(
+            [](const auto& value) { return value.type; },
+            sources[1]
+        )) != bits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const auto lhsResult = resolveOperand(sources[0], context);
+    if (!lhsResult) {
+        return std::unexpected(toExecutionError(lhsResult.error()));
+    }
+
+    const auto rhsResult = resolveOperand(sources[1], context);
+    if (!rhsResult) {
+        return std::unexpected(toExecutionError(rhsResult.error()));
+    }
+
+    const auto lhs = truncateToType(*lhsResult, destination->type);
+    const auto rhs = truncateToType(*rhsResult, destination->type);
+
+    std::uint64_t result = 0;
+
+    switch (logical.getOperation()) {
+        case LogicOp::AND:
+            result = lhs & rhs;
+            break;
+        case LogicOp::OR:
+            result = lhs | rhs;
+            break;
+        case LogicOp::XOR:
+            result = lhs ^ rhs;
+            break;
+        case LogicOp::AND_NOT:
+            result = lhs & ~rhs;
+            break;
+        case LogicOp::OR_NOT:
+            result = lhs | ~rhs;
+            break;
+        case LogicOp::XNOR:
+            result = ~(lhs ^ rhs);
+            break;
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        result,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeShift(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::ShiftDirection;
+    using ir::ShiftType;
+    using ir::IRShiftInstruction;
+
+    const auto& shift =
+        static_cast<const IRShiftInstruction&>(instruction);
+
+    const auto params      = shift.getParameters();
+    const auto sources     = shift.getSources();
+    const auto destination = shift.getDestination();
+
+    if (sources.size() != 2 || !destination) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto operandBitWidth = [](const IROperand& operand) {
+        return std::visit(
+            [](const auto& value) { return getTypeBitWidth(value.type); },
+            operand
+        );
+    };
+    const unsigned bits = getTypeBitWidth(destination->type);
+
+    if (bits == 0 || operandBitWidth(sources[0]) != bits ||
+        operandBitWidth(sources[1]) == 0) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const bool shiftLeft = params.direction == ShiftDirection::LEFT;
+    if (!shiftLeft && params.direction != ShiftDirection::RIGHT) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::UnsupportedOperation
+        });
+    }
+
+    const auto lhsResult = resolveOperand(sources[0], context);
+    if (!lhsResult) {
+        return std::unexpected(toExecutionError(lhsResult.error()));
+    }
+
+    const auto rhsResult = resolveOperand(sources[1], context);
+    if (!rhsResult) {
+        return std::unexpected(toExecutionError(rhsResult.error()));
+    }
+
+    const std::uint64_t mask = getTypeMask(destination->type);
+
+    const std::uint64_t lhs =
+        truncateToType(*lhsResult, destination->type);
+
+    const unsigned amount =
+        static_cast<unsigned>(*rhsResult % bits);
+
+    const std::uint64_t signBit =
+        UINT64_C(1) << (bits - 1);
+
+    std::uint64_t result = 0;
+
+    switch (params.type) {
+        case ShiftType::LOGICAL:
+        case ShiftType::ARITHMETIC: {
+            if (shiftLeft) {
+                result = lhs << amount;
+            }
+            else {
+                result = lhs >> amount;
+
+                if (params.type == ShiftType::ARITHMETIC &&
+                    (lhs & signBit) != 0 && amount != 0) {
+                    result |= mask ^ (mask >> amount);
+                }
+            }
+
+            break;
+        }
+        case ShiftType::ROTATE: {
+            if (amount == 0) {
+                result = lhs;
+                break;
+            }
+
+            if (shiftLeft) {
+                result =
+                    (lhs << amount) |
+                    (lhs >> (bits - amount));
+            }
+            else {
+                result =
+                    (lhs >> amount) |
+                    (lhs << (bits - amount));
+            }
+
+            break;
+        }
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        result & mask,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeCompare(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::CompareOp;
+    using ir::IRCompareInstruction;
+
+    const auto& compare =
+        static_cast<const IRCompareInstruction&>(instruction);
+
+    const auto sources     = compare.getSources();
+    const auto destination = compare.getDestination();
+
+    if (sources.size() != 2 || !destination) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto lhsType = std::visit(
+        [](const auto& value) { return value.type; },
+        sources[0]
+    );
+
+    const auto rhsType = std::visit(
+        [](const auto& value) { return value.type; },
+        sources[1]
+    );
+
+    const unsigned bits = getTypeBitWidth(lhsType);
+
+    const unsigned destinationBits =
+        getTypeBitWidth(destination->type);
+
+    const bool equalityComparison =
+        compare.getOperation() == CompareOp::EQUAL ||
+        compare.getOperation() == CompareOp::NOTEQUAL;
+
+    if ((bits != 32 && bits != 64) ||
+        getTypeBitWidth(rhsType) != bits ||
+        destinationBits == 0 ||
+        (!equalityComparison && lhsType != rhsType)) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const auto lhsResult = resolveOperand(sources[0], context);
+    if (!lhsResult) {
+        return std::unexpected(toExecutionError(lhsResult.error()));
+    }
+
+    const auto rhsResult = resolveOperand(sources[1], context);
+    if (!rhsResult) {
+        return std::unexpected(toExecutionError(rhsResult.error()));
+    }
+
+    const std::uint64_t lhs =
+        truncateToType(*lhsResult, lhsType);
+
+    const std::uint64_t rhs =
+        truncateToType(*rhsResult, rhsType);
+
+    const bool isSigned =
+        lhsType == ir::IRType::I32 ||
+        lhsType == ir::IRType::I64;
+
+    bool result = false;
+
+    switch (compare.getOperation()) {
+        case CompareOp::EQUAL:
+            result = lhs == rhs;
+            break;
+        case CompareOp::NOTEQUAL:
+            result = lhs != rhs;
+            break;
+        case CompareOp::LESS:
+            result = isSigned
+                ? interpretSigned(lhs, lhsType) <
+                  interpretSigned(rhs, rhsType)
+                : lhs < rhs;
+            break;
+        case CompareOp::LESSEQUAL:
+            result = isSigned
+                ? interpretSigned(lhs, lhsType) <=
+                  interpretSigned(rhs, rhsType)
+                : lhs <= rhs;
+            break;
+        case CompareOp::GREATER:
+            result = isSigned
+                ? interpretSigned(lhs, lhsType) >
+                  interpretSigned(rhs, rhsType)
+                : lhs > rhs;
+            break;
+        case CompareOp::GREATEREQUAL:
+            result = isSigned
+                ? interpretSigned(lhs, lhsType) >=
+                  interpretSigned(rhs, rhsType)
+                : lhs >= rhs;
+            break;
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        static_cast<std::uint64_t>(result),
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeBitManipulation(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::BitManipulationOp;
+    using ir::IRBitManipulationInstruction;
+
+    const auto& bitManipulation =
+        static_cast<const IRBitManipulationInstruction&>(instruction);
+
+    const auto sources     = bitManipulation.getSources();
+    const auto destination = bitManipulation.getDestination();
+
+    if (sources.size() != 1 || !destination) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const unsigned bits = getTypeBitWidth(destination->type);
+
+    if ((bits != 32 && bits != 64) ||
+        getTypeBitWidth(std::visit(
+            [](const auto& value) { return value.type; },
+            sources.front()
+        )) != bits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const auto sourceResult = resolveOperand(
+        sources.front(),
+        context
+    );
+
+    if (!sourceResult) {
+        return std::unexpected(toExecutionError(sourceResult.error()));
+    }
+
+    const std::uint64_t value =
+        truncateToType(*sourceResult, destination->type);
+
+    const std::uint64_t mask =
+        getTypeMask(destination->type);
+
+    std::uint64_t result = 0;
+
+    switch (bitManipulation.getOperation()) {
+        case BitManipulationOp::COUNT_LEADING_ZEROS:
+            result = bits == 32
+                ? std::countl_zero(static_cast<std::uint32_t>(value))
+                : std::countl_zero(value);
+            break;
+         case BitManipulationOp::COUNT_TRAILING_ZEROS:
+            result = bits == 32
+                ? std::countr_zero(static_cast<std::uint32_t>(value))
+                : std::countr_zero(value);
+            break;
+        case BitManipulationOp::POPULATION_COUNT:
+            result = bits == 32
+                ? std::popcount(static_cast<std::uint32_t>(value))
+                : std::popcount(value);
+            break;
+        case BitManipulationOp::SIGN_EXTEND_BYTE: {
+            const std::uint64_t byte = value & 0xFF;
+            result = (byte & 0x80)
+                ? byte | (mask & ~UINT64_C(0xFF))
+                : byte;
+            break;
+        }
+        case BitManipulationOp::SIGN_EXTEND_HALFWORD: {
+            const std::uint64_t halfword = value & 0xFFFF;
+            result = (halfword & 0x8000)
+                ? halfword | (mask & ~UINT64_C(0xFFFF))
+                : halfword;
+            break;
+        }
+        case BitManipulationOp::ZERO_EXTEND_HALFWORD:
+            result = value & UINT64_C(0xFFFF);
+            break;
+        case BitManipulationOp::OR_COMBINE_BYTES:
+            for (unsigned shift = 0; shift < bits; shift += 8) {
+                const std::uint64_t byte =
+                    (value >> shift) & 0xFF;
+
+                if (byte != 0) {
+                    result |= UINT64_C(0xFF) << shift;
+                }
+            }
+            break;
+        case BitManipulationOp::REVERSE_BYTES: {
+            const unsigned byteCount = bits / 8;
+
+            for (unsigned i = 0; i < byteCount; ++i) {
+                const std::uint64_t byte =
+                    (value >> (i * 8)) & 0xFF;
+
+                result |= byte <<
+                    ((byteCount - 1 - i) * 8);
+            }
+
+            break;
+        }
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        result & mask,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
 }
 }

@@ -30,12 +30,14 @@ RV32IIRLifter::lift(
         );
     }
 
+    using ir::ArithmeticOp;
+
     switch(rvInstr->opcode) {
         // Register-register arithmetic (R-type)
         case InstructionOpcode::ADD:
-            return liftAdd(*rvInstr, builder);
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::ADD);
         case InstructionOpcode::SUB:
-            return liftSub(*rvInstr, builder);
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SUB);
         case InstructionOpcode::SLL:
             return liftSll(*rvInstr, builder);
         case InstructionOpcode::SLT:
@@ -52,6 +54,22 @@ RV32IIRLifter::lift(
             return liftOr(*rvInstr, builder);
         case InstructionOpcode::AND:
             return liftAnd(*rvInstr, builder);
+        case InstructionOpcode::MUL:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL);
+        case InstructionOpcode::MULH:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_SIGNED);
+        case InstructionOpcode::MULHSU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED);
+        case InstructionOpcode::MULHU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_UNSIGNED);
+        case InstructionOpcode::DIV:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SDIV);
+        case InstructionOpcode::DIVU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UDIV);
+        case InstructionOpcode::REM:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SREM);
+        case InstructionOpcode::REMU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UREM);
         // Register-immediate arithmetic (I-type)
         case InstructionOpcode::ADDI:
             return liftAddi(*rvInstr, builder);
@@ -170,12 +188,11 @@ RV32IIRLifter::WriteRegister(
 }
 
 IRLiftResult
-RV32IIRLifter::liftAdd(
+RV32IIRLifter::liftRegisterArithmetic(
     const RV32IInstruction& instruction,
-    IRBlockBuilder&         builder
+    IRBlockBuilder&         builder,
+    ir::ArithmeticOp        operation
 ) {
-    using ir::ArithmeticOp;
-
     if (instruction.operands.rs1 == std::nullopt ||
         instruction.operands.rs2 == std::nullopt ||
         instruction.operands.rd  == std::nullopt) {
@@ -206,7 +223,7 @@ RV32IIRLifter::liftAdd(
     );
 
     IRValue dst = builder.emitArithmetic(
-        ArithmeticOp::ADD,
+        operation,
         IRType::I32,
         lhs,
         rhs
@@ -259,58 +276,6 @@ RV32IIRLifter::liftAddi(
 
     IRValue dst = builder.emitArithmetic(
         ArithmeticOp::ADD,
-        IRType::I32,
-        lhs,
-        rhs
-    );
-
-    WriteRegister(
-        reg_dst,
-        dst,
-        builder
-    );
-
-    return {};
-}
-
-IRLiftResult
-RV32IIRLifter::liftSub(
-    const RV32IInstruction& instruction,
-    IRBlockBuilder&         builder
-) {
-    using ir::ArithmeticOp;
-
-    if (instruction.operands.rs1 == std::nullopt ||
-        instruction.operands.rs2 == std::nullopt ||
-        instruction.operands.rd  == std::nullopt) {
-        return std::unexpected(
-            IRLiftError::InvalidInstruction
-        );
-    }
-
-    std::uint8_t reg1    = *instruction.operands.rs1;
-    std::uint8_t reg2    = *instruction.operands.rs2;
-    std::uint8_t reg_dst = *instruction.operands.rd;
-
-    if (reg1 > 31 || reg2 > 31 || reg_dst > 31) {
-        return std::unexpected(
-            IRLiftError::InvalidInstruction
-        );
-    }
-
-    IROperand lhs = ReadRegister(
-        reg1,
-        IRType::I32,
-        builder
-    );
-    IROperand rhs = ReadRegister(
-        reg2,
-        IRType::I32,
-        builder
-    );
-
-    IRValue dst = builder.emitArithmetic(
-        ArithmeticOp::SUB,
         IRType::I32,
         lhs,
         rhs

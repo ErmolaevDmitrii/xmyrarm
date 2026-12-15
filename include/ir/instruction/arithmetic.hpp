@@ -13,7 +13,14 @@ namespace ir {
 enum class ArithmeticOp {
     ADD,
     SUB,
-    // TODO need to be extended
+    MUL,
+    MUL_HIGH_SIGNED,
+    MUL_HIGH_SIGNED_UNSIGNED,
+    MUL_HIGH_UNSIGNED,
+    SDIV,
+    UDIV,
+    SREM,
+    UREM
 };
 
 class IRArithmeticInstruction final : public IRInstruction {

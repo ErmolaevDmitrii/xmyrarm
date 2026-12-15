@@ -27,17 +27,13 @@ public:
     ) override;
 
 private:
-    IRLiftResult liftAdd(
+    IRLiftResult liftRegisterArithmetic(
         const RV32IInstruction& instruction,
-        IRBlockBuilder&         builder
+        IRBlockBuilder&         builder,
+        ir::ArithmeticOp        operation
     );
 
     IRLiftResult liftAddi(
-        const RV32IInstruction& instruction,
-        IRBlockBuilder&         builder
-    );
-
-    IRLiftResult liftSub(
         const RV32IInstruction& instruction,
         IRBlockBuilder&         builder
     );

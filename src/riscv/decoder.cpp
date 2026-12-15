@@ -4,7 +4,7 @@ namespace xmyrarm{
 namespace riscv {
 
 DecodeResult
-RV32IMDecoder::decode(std::span<const std::uint8_t> bytes) const {
+RV32IM_ZbbDecoder::decode(std::span<const std::uint8_t> bytes) const {
     BytesPackResult word_opt = packBytes(bytes);
 
     if (word_opt == std::nullopt)
@@ -15,8 +15,8 @@ RV32IMDecoder::decode(std::span<const std::uint8_t> bytes) const {
     return decodeWord(word);
 }
 
-RV32IMDecoder::BytesPackResult
-RV32IMDecoder::packBytes(const std::span<const std::uint8_t>& bytes) const noexcept {
+RV32IM_ZbbDecoder::BytesPackResult
+RV32IM_ZbbDecoder::packBytes(const std::span<const std::uint8_t>& bytes) const noexcept {
     if (bytes.size() != 4)
         return std::nullopt;
 
@@ -30,7 +30,7 @@ RV32IMDecoder::packBytes(const std::span<const std::uint8_t>& bytes) const noexc
 }
 
 DecodeResult
-RV32IMDecoder::decodeWord(const std::uint32_t &word) const {
+RV32IM_ZbbDecoder::decodeWord(const std::uint32_t &word) const {
     OpcodeDecodeResult opcode_opt = decodeOpcode(word);
 
     if (opcode_opt == std::nullopt) {
@@ -63,11 +63,12 @@ RV32IMDecoder::decodeWord(const std::uint32_t &word) const {
 
     Operands operands = *operands_opt;
 
-    return std::make_unique<RV32IMInstruction>(instructionOpcode, operands);
+    using GuestInstruction = RV32IM_ZbbInstruction;
+    return std::make_unique<GuestInstruction>(instructionOpcode, operands);
 }
 
-RV32IMDecoder::OpcodeDecodeResult
-RV32IMDecoder::decodeOpcode(const std::uint32_t &word) const noexcept {
+RV32IM_ZbbDecoder::OpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeOpcode(const std::uint32_t &word) const noexcept {
     std::uint8_t wordOpcodePart = word & 0x7f;
 
     switch (wordOpcodePart) {
@@ -89,7 +90,7 @@ RV32IMDecoder::decodeOpcode(const std::uint32_t &word) const noexcept {
 }
 
 Format
-RV32IMDecoder::decodeFormat(const Opcode& opcode) const noexcept {
+RV32IM_ZbbDecoder::decodeFormat(const Opcode& opcode) const noexcept {
     switch (opcode) {
         case Opcode::OP:
             return Format::R;
@@ -111,8 +112,8 @@ RV32IMDecoder::decodeFormat(const Opcode& opcode) const noexcept {
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeInstructionOpcode(
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeInstructionOpcode(
     const std::uint32_t& word,
     const Opcode&   opcode
 ) const noexcept {
@@ -145,8 +146,8 @@ RV32IMDecoder::decodeInstructionOpcode(
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeLoadOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeLoadOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
 
     switch(funct3) {
@@ -165,8 +166,8 @@ RV32IMDecoder::decodeLoadOpcodeInstruction (const std::uint32_t& word) const noe
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeMiscMemOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeMiscMemOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
 
     switch(funct3) {
@@ -177,8 +178,8 @@ RV32IMDecoder::decodeMiscMemOpcodeInstruction (const std::uint32_t& word) const 
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeOpImmOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeOpImmOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
     const std::uint8_t funct7 = decodeFunct7(word);
 
@@ -223,13 +224,13 @@ RV32IMDecoder::decodeOpImmOpcodeInstruction (const std::uint32_t& word) const no
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeAuiPcOpcodeInstruction (void) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeAuiPcOpcodeInstruction (void) const noexcept {
     return InstructionOpcode::AUIPC;
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeStoreOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeStoreOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
 
     switch (funct3) {
@@ -244,8 +245,8 @@ RV32IMDecoder::decodeStoreOpcodeInstruction (const std::uint32_t& word) const no
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
     const std::uint8_t funct7 = decodeFunct7(word);
 
@@ -332,13 +333,13 @@ RV32IMDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexc
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeLuiOpcodeInstruction (void) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeLuiOpcodeInstruction (void) const noexcept {
     return InstructionOpcode::LUI;
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeBranchOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeBranchOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
 
     switch (funct3) {
@@ -359,8 +360,8 @@ RV32IMDecoder::decodeBranchOpcodeInstruction (const std::uint32_t& word) const n
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeJalrOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeJalrOpcodeInstruction (const std::uint32_t& word) const noexcept {
     const std::uint8_t funct3 = decodeFunct3(word);
 
     switch (funct3) {
@@ -371,13 +372,13 @@ RV32IMDecoder::decodeJalrOpcodeInstruction (const std::uint32_t& word) const noe
     }
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeJalOpcodeInstruction (void) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeJalOpcodeInstruction (void) const noexcept {
     return InstructionOpcode::JAL;
 }
 
-RV32IMDecoder::InstructionOpcodeDecodeResult
-RV32IMDecoder::decodeSystemOpcodeInstruction (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeSystemOpcodeInstruction (const std::uint32_t& word) const noexcept {
     switch (word) {
         case 0x00000073:
             return InstructionOpcode::ECALL;
@@ -390,17 +391,17 @@ RV32IMDecoder::decodeSystemOpcodeInstruction (const std::uint32_t& word) const n
 
 
 std::uint8_t
-RV32IMDecoder::decodeFunct3(const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeFunct3(const std::uint32_t& word) const noexcept {
     return (word & 0x00007000) >> 12;
 }
 
 std::uint8_t
-RV32IMDecoder::decodeFunct7(const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeFunct7(const std::uint32_t& word) const noexcept {
     return (word & 0xFE000000) >> 25;
 }
 
-RV32IMDecoder::OperandsDecodeResult
-RV32IMDecoder::decodeOperands(
+RV32IM_ZbbDecoder::OperandsDecodeResult
+RV32IM_ZbbDecoder::decodeOperands(
     const std::uint32_t&     word,
     const Format&            format,
     const InstructionOpcode& instructionOpcode
@@ -519,22 +520,22 @@ RV32IMDecoder::decodeOperands(
 }
 
 std::uint8_t
-RV32IMDecoder::decodeRd(const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeRd(const std::uint32_t& word) const noexcept {
     return ((word & 0x00000F80) >> 7);
 }
 
 std::uint8_t
-RV32IMDecoder::decodeRs1(const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeRs1(const std::uint32_t& word) const noexcept {
     return ((word & 0x000F8000) >> 15);
 }
 
 std::uint8_t
-RV32IMDecoder::decodeRs2(const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeRs2(const std::uint32_t& word) const noexcept {
     return ((word & 0x01F00000) >> 20);
 }
 
 Immediate
-RV32IMDecoder::decodeImm(
+RV32IM_ZbbDecoder::decodeImm(
     const std::uint32_t&     word,
     const Format&            format,
     const InstructionOpcode& instructionOpcode
@@ -581,22 +582,22 @@ RV32IMDecoder::decodeImm(
 }
 
 std::uint8_t
-RV32IMDecoder::decodeShamt (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeShamt (const std::uint32_t& word) const noexcept {
     return (word & 0x01F00000) >> 20;
 }
 
 std::uint8_t
-RV32IMDecoder::decodeFm (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeFm (const std::uint32_t& word) const noexcept {
     return (word & 0xF0000000) >> 28;
 }
 
 std::uint8_t
-RV32IMDecoder::decodePred (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodePred (const std::uint32_t& word) const noexcept {
     return (word & 0x0F000000) >> 24;
 }
 
 std::uint8_t
-RV32IMDecoder::decodeSucc (const std::uint32_t& word) const noexcept {
+RV32IM_ZbbDecoder::decodeSucc (const std::uint32_t& word) const noexcept {
     return (word & 0x00F00000) >> 20;
 }
 

@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
 
     // 5. Initialize guest CPU state.
 
-    RV32IMCPUState cpuState{};
+    RV32IM_ZbbCPUState cpuState{};
 
     cpuState.setPC(
         elfImage.entryPoint
@@ -397,8 +397,8 @@ int main(int argc, char** argv) {
 
     // 8. Initialize compiler components.
 
-    RV32IMDecoder             decoder;
-    RV32IMIRLifter            irLifter;
+    RV32IM_ZbbDecoder         decoder;
+    RV32IM_ZbbIRLifter        irLifter;
     ARM64InstructionSelector  instructionSelector;
     ARM64Encoder              encoder;
 

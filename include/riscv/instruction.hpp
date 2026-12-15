@@ -138,18 +138,18 @@ enum class InstructionOpcode : std::uint8_t {
     REV8,
 };
 
-class RV32IMInstruction final : public Instruction {
+class RV32IM_ZbbInstruction final : public Instruction {
 public:
     InstructionOpcode opcode;
     Operands operands;
 
-    explicit RV32IMInstruction(
+    explicit RV32IM_ZbbInstruction(
         InstructionOpcode opcode,
         Operands operands
     ) : opcode(opcode), operands(operands) {}
 
     Architecture architecture() const noexcept override {
-        return Architecture::rv32im;
+        return Architecture::rv32im_zbb;
     }
 
     std::size_t size() const noexcept override {

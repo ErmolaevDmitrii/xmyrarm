@@ -27,6 +27,23 @@ public:
     ) override;
 
 private:
+    IRLiftResult liftRegisterLogic(
+        const RV32IMInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::LogicOp operation
+    );
+
+    IRLiftResult liftRotate(
+        const RV32IMInstruction& instruction,
+        IRBlockBuilder& builder
+    );
+
+    IRLiftResult liftBitManipulation(
+        const RV32IMInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::BitManipulationOp operation
+    );
+
     IRLiftResult liftRegisterArithmetic(
         const RV32IMInstruction& instruction,
         IRBlockBuilder&          builder,

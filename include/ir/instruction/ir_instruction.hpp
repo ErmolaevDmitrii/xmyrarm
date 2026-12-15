@@ -57,6 +57,7 @@ enum class IRKind : uint8_t {
     Load,
     Store,
     System,
+    BitManipulation,
     // TODO other types, only limited essentials are represented
 };
 

@@ -87,6 +87,9 @@ ARM64InstructionSelector::select(const ir::IRBasicBlock& irBlock) {
             case ir::IRKind::Shift:
                 result = selectShift(*instruction, *block);
                 break;
+            case ir::IRKind::BitManipulation:
+                result = selectBitManipulation(*instruction, *block);
+                break;
             case ir::IRKind::ReadRegister:
                 result = selectReadRegister(*instruction, *block);
                 break;
@@ -340,6 +343,19 @@ ARM64InstructionSelector::selectArithmetics(
         case ArithmeticOp::MUL:
             block.append({O::MUL, {*rd, *rn, *rm}});
             break;
+        case ArithmeticOp::SMIN:
+        case ArithmeticOp::UMIN:
+        case ArithmeticOp::SMAX:
+        case ArithmeticOp::UMAX: {
+            const bool isMin = operation == ArithmeticOp::SMIN || operation == ArithmeticOp::UMIN;
+            const bool isSigned = operation == ArithmeticOp::SMIN || operation == ArithmeticOp::SMAX;
+            const auto condition = isSigned
+                ? (isMin ? ConditionCode::LT : ConditionCode::GE)
+                : (isMin ? ConditionCode::CC : ConditionCode::CS);
+            block.append({O::CMP, {*rn, *rm}});
+            block.append({O::CSEL, {*rd, *rn, *rm, ConditionOperand{condition}}});
+            break;
+        }
         case ArithmeticOp::MUL_HIGH_SIGNED:
         case ArithmeticOp::MUL_HIGH_UNSIGNED:
         case ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED: {
@@ -414,6 +430,18 @@ ARM64InstructionSelector::selectLogical(
             opcode = InstructionOpcode::EOR;
             break;
 
+        case LogicOp::AND_NOT:
+            opcode = InstructionOpcode::BIC;
+            break;
+
+        case LogicOp::OR_NOT:
+            opcode = InstructionOpcode::ORN;
+            break;
+
+        case LogicOp::XNOR:
+            opcode = InstructionOpcode::EON;
+            break;
+
         default:
             return std::unexpected(
                 InstructionSelectionError::UnsupportedOperation
@@ -436,6 +464,11 @@ ARM64InstructionSelector::selectLogical(
         return std::unexpected(
             InstructionSelectionError::InvalidOperandWidth
         );
+    }
+    if (bits != 32 && (opcode == InstructionOpcode::BIC ||
+                       opcode == InstructionOpcode::ORN ||
+                       opcode == InstructionOpcode::EON)) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
     }
 
     auto rn = selectSource(sources[0], block);
@@ -491,12 +524,14 @@ ARM64InstructionSelector::selectShift(
     switch (params.direction) {
         case ShiftDirection::LEFT:
             if (params.type != ShiftType::LOGICAL &&
-                params.type != ShiftType::ARITHMETIC) {
+                params.type != ShiftType::ARITHMETIC &&
+                params.type != ShiftType::ROTATE) {
                 return std::unexpected(
                     InstructionSelectionError::UnsupportedOperation
                 );
             }
-            opcode = InstructionOpcode::LSL;
+            opcode = params.type == ShiftType::ROTATE
+                ? InstructionOpcode::RORV : InstructionOpcode::LSL;
             break;
 
         case ShiftDirection::RIGHT:
@@ -507,6 +542,10 @@ ARM64InstructionSelector::selectShift(
 
                 case ShiftType::ARITHMETIC:
                     opcode = InstructionOpcode::ASR;
+                    break;
+
+                case ShiftType::ROTATE:
+                    opcode = InstructionOpcode::RORV;
                     break;
 
                 default:
@@ -542,6 +581,10 @@ ARM64InstructionSelector::selectShift(
         return std::unexpected(
             InstructionSelectionError::InvalidOperandWidth
         );
+    }
+    if (opcode == InstructionOpcode::RORV &&
+        (bits != 32 || operandBitWidth(sources[1]) != bits)) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
     }
 
     const auto* immediate = std::get_if<ir::IRImmediate>(&sources[1]);
@@ -584,6 +627,28 @@ ARM64InstructionSelector::selectShift(
         return std::unexpected(rd.error());
     }
 
+    if (opcode == InstructionOpcode::RORV) {
+        using O = InstructionOpcode;
+        const RegisterOperand zero{PhysicalRegister{31, RegisterType::ZR}, RegisterWidth::W};
+        const bool left = params.direction == ShiftDirection::LEFT;
+        if (immediate) {
+            const auto rotation = left ? (32 - immediate->value) % 32 : immediate->value;
+            const ShiftedRegisterOperand rotated{
+                *rn, ShiftedRegisterType::ROR, static_cast<std::uint8_t>(rotation)
+            };
+            block.append({O::ORR, {*rd, zero, rotated}});
+        } else {
+            auto rotation = std::get<RegisterOperand>(amount);
+            if (left) {
+                const auto negated = block.createVirtualRegister(RegisterWidth::W);
+                block.append({O::SUB, {negated, zero, rotation}});
+                rotation = negated;
+            }
+            block.append({O::RORV, {*rd, *rn, rotation}});
+        }
+        return {};
+    }
+
     if (bits < 32 && opcode == InstructionOpcode::ASR) {
         // Align the guest sign bit with bit 31, then recover the low-width result.
         const ImmediateOperand padding{32 - bits};
@@ -606,6 +671,131 @@ ARM64InstructionSelector::selectShift(
 
     if (opcode == InstructionOpcode::LSL) {
         truncateNarrowResult(*rd, bits, block);
+    }
+    return {};
+}
+
+namespace {
+
+void emitPopulationCount(
+    ARM64MachineIRBlock& block,
+    const RegisterOperand& rd,
+    const RegisterOperand& source
+) {
+    using O = InstructionOpcode;
+    const auto pairs = block.createVirtualRegister(RegisterWidth::W);
+    const auto low = block.createVirtualRegister(RegisterWidth::W);
+    const auto high = block.createVirtualRegister(RegisterWidth::W);
+    const auto nibbles = block.createVirtualRegister(RegisterWidth::W);
+    const auto bytes = block.createVirtualRegister(RegisterWidth::W);
+    const auto byteWeights = block.createVirtualRegister(RegisterWidth::W);
+    const auto sum = block.createVirtualRegister(RegisterWidth::W);
+    const ImmediateOperand pairMask{0x55555555};
+    const ImmediateOperand nibbleMask{0x33333333};
+
+    // Sum adjacent bits, then combine the counts into nibbles and bytes.
+    block.append({O::LSR, {high, source, ImmediateOperand{1}}});
+    block.append({O::AND, {high, high, pairMask}});
+    block.append({O::SUB, {pairs, source, high}});
+    block.append({O::LSR, {high, pairs, ImmediateOperand{2}}});
+    block.append({O::AND, {low, pairs, nibbleMask}});
+    block.append({O::AND, {high, high, nibbleMask}});
+    block.append({O::ADD, {nibbles, low, high}});
+    const ShiftedRegisterOperand upperNibbles{nibbles, ShiftedRegisterType::LSR, 4};
+    block.append({O::ADD, {bytes, nibbles, upperNibbles}});
+    block.append({O::AND, {bytes, bytes, ImmediateOperand{0x0f0f0f0f}}});
+
+    // The high byte of the product is the sum of the four byte counts.
+    const RegisterOperand zero{PhysicalRegister{31, RegisterType::ZR}, RegisterWidth::W};
+    block.append({O::ORR, {byteWeights, zero, ImmediateOperand{0x01010101}}});
+    block.append({O::MUL, {sum, bytes, byteWeights}});
+    block.append({O::LSR, {rd, sum, ImmediateOperand{24}}});
+}
+
+void emitOrCombineBytes(
+    ARM64MachineIRBlock& block,
+    const RegisterOperand& rd,
+    const RegisterOperand& source
+) {
+    using O = InstructionOpcode;
+    const auto mask = block.createVirtualRegister(RegisterWidth::W);
+    const auto highBits = block.createVirtualRegister(RegisterWidth::W);
+    const auto lowBits = block.createVirtualRegister(RegisterWidth::W);
+    const RegisterOperand zero{PhysicalRegister{31, RegisterType::ZR}, RegisterWidth::W};
+    const ImmediateOperand lowMask{0x7f7f7f7f};
+
+    // Set each high bit if any of its byte's low seven bits or its high bit is set.
+    block.append({O::ORR, {mask, zero, lowMask}});
+    block.append({O::AND, {highBits, source, lowMask}});
+    block.append({O::ADD, {highBits, highBits, mask}});
+    block.append({O::ORR, {highBits, highBits, source}});
+    block.append({O::AND, {highBits, highBits, ImmediateOperand{0x80808080}}});
+    // Subtracting 1 from each set high bit fills that byte's low seven bits.
+    const ShiftedRegisterOperand byteIndicators{highBits, ShiftedRegisterType::LSR, 7};
+    block.append({O::SUB, {lowBits, highBits, byteIndicators}});
+    block.append({O::ORR, {rd, highBits, lowBits}});
+}
+
+}
+
+ARM64InstructionSelector::SelectionResult
+ARM64InstructionSelector::selectBitManipulation(
+    const IRInstruction& instruction,
+    ARM64MachineIRBlock& block
+) {
+    using O = InstructionOpcode;
+    using B = ir::BitManipulationOp;
+
+    const auto& operation = static_cast<const ir::IRBitManipulationInstruction&>(instruction);
+    const auto sources = operation.getSources();
+    const auto destination = operation.getDestination();
+    if (sources.size() != 1 || !destination) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandsLayout);
+    }
+    if (irBitWidth(destination->type) != 32 || operandBitWidth(sources[0]) != 32) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
+    }
+
+    const auto rn = selectSource(sources[0], block);
+    if (!rn) {
+        return std::unexpected(rn.error());
+    }
+    const auto rd = selectDestination(*destination, block);
+    if (!rd) {
+        return std::unexpected(rd.error());
+    }
+
+    switch (operation.getOperation()) {
+        case B::COUNT_LEADING_ZEROS:
+            block.append({O::CLZ, {*rd, *rn}});
+            break;
+        case B::COUNT_TRAILING_ZEROS: {
+            const auto reversed = block.createVirtualRegister(RegisterWidth::W);
+            block.append({O::RBIT, {reversed, *rn}});
+            block.append({O::CLZ, {*rd, reversed}});
+            break;
+        }
+        case B::POPULATION_COUNT:
+            emitPopulationCount(block, *rd, *rn);
+            break;
+        case B::SIGN_EXTEND_BYTE:
+        case B::SIGN_EXTEND_HALFWORD: {
+            const ImmediateOperand shift{operation.getOperation() == B::SIGN_EXTEND_BYTE ? 24u : 16u};
+            block.append({O::LSL, {*rd, *rn, shift}});
+            block.append({O::ASR, {*rd, *rd, shift}});
+            break;
+        }
+        case B::ZERO_EXTEND_HALFWORD:
+            block.append({O::AND, {*rd, *rn, ImmediateOperand{0xffff}}});
+            break;
+        case B::OR_COMBINE_BYTES:
+            emitOrCombineBytes(block, *rd, *rn);
+            break;
+        case B::REVERSE_BYTES:
+            block.append({O::REV, {*rd, *rn}});
+            break;
+        default:
+            return std::unexpected(InstructionSelectionError::UnsupportedOperation);
     }
     return {};
 }

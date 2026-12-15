@@ -120,6 +120,13 @@ IRBlockBuilder::emitCompare(
 }
 
 IRValue
+IRBlockBuilder::emitBitManipulation(BitManipulationOp op, IRType type, IROperand source) {
+    const auto dst = createValue(type);
+    emit(std::make_unique<IRBitManipulationInstruction>(op, dst, source));
+    return dst;
+}
+
+IRValue
 IRBlockBuilder::emitLoad(
     LoadParameters params,
     IRType         type,

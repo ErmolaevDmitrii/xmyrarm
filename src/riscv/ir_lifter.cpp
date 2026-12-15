@@ -31,6 +31,8 @@ RV32IMIRLifter::lift(
     }
 
     using ir::ArithmeticOp;
+    using ir::BitManipulationOp;
+    using ir::LogicOp;
 
     switch(rvInstr->opcode) {
         // Register-register arithmetic (R-type)
@@ -70,6 +72,41 @@ RV32IMIRLifter::lift(
             return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SREM);
         case InstructionOpcode::REMU:
             return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UREM);
+        // Basic bit manipulation (Zbb extension)
+        case InstructionOpcode::ANDN:
+            return liftRegisterLogic(*rvInstr, builder, LogicOp::AND_NOT);
+        case InstructionOpcode::ORN:
+            return liftRegisterLogic(*rvInstr, builder, LogicOp::OR_NOT);
+        case InstructionOpcode::XNOR:
+            return liftRegisterLogic(*rvInstr, builder, LogicOp::XNOR);
+        case InstructionOpcode::MIN:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SMIN);
+        case InstructionOpcode::MINU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UMIN);
+        case InstructionOpcode::MAX:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SMAX);
+        case InstructionOpcode::MAXU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UMAX);
+        case InstructionOpcode::ROL:
+        case InstructionOpcode::ROR:
+        case InstructionOpcode::RORI:
+            return liftRotate(*rvInstr, builder);
+        case InstructionOpcode::CLZ:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::COUNT_LEADING_ZEROS);
+        case InstructionOpcode::CTZ:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::COUNT_TRAILING_ZEROS);
+        case InstructionOpcode::CPOP:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::POPULATION_COUNT);
+        case InstructionOpcode::SEXT_B:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::SIGN_EXTEND_BYTE);
+        case InstructionOpcode::SEXT_H:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::SIGN_EXTEND_HALFWORD);
+        case InstructionOpcode::ZEXT_H:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::ZERO_EXTEND_HALFWORD);
+        case InstructionOpcode::ORC_B:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::OR_COMBINE_BYTES);
+        case InstructionOpcode::REV8:
+            return liftBitManipulation(*rvInstr, builder, BitManipulationOp::REVERSE_BYTES);
         // Register-immediate arithmetic (I-type)
         case InstructionOpcode::ADDI:
             return liftAddi(*rvInstr, builder);
@@ -150,6 +187,74 @@ RV32IMIRLifter::lift(
             );
     }
 
+}
+
+namespace {
+
+bool isGuestRegister(std::optional<std::uint8_t> reg) {
+    return reg && *reg < 32;
+}
+
+}
+
+IRLiftResult
+RV32IMIRLifter::liftRegisterLogic(
+    const RV32IMInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::LogicOp operation
+) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.rs1) ||
+        !isGuestRegister(operands.rs2)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto lhs = ReadRegister(*operands.rs1, IRType::I32, builder);
+    const auto rhs = ReadRegister(*operands.rs2, IRType::I32, builder);
+    WriteRegister(*operands.rd, builder.emitLogic(operation, IRType::I32, lhs, rhs), builder);
+    return {};
+}
+
+IRLiftResult
+RV32IMIRLifter::liftRotate(const RV32IMInstruction& instruction, IRBlockBuilder& builder) {
+    using ir::ShiftDirection;
+    using ir::ShiftType;
+
+    const auto& operands = instruction.operands;
+    const bool immediate = instruction.opcode == InstructionOpcode::RORI;
+    if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.rs1) ||
+        (immediate ? (!operands.shamt || *operands.shamt >= 32) :
+                     !isGuestRegister(operands.rs2))) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto value = ReadRegister(*operands.rs1, IRType::I32, builder);
+    const IROperand amount = immediate
+        ? IROperand{builder.createImmediate(IRType::I32, *operands.shamt)}
+        : ReadRegister(*operands.rs2, IRType::I32, builder);
+    const auto direction = instruction.opcode == InstructionOpcode::ROL
+        ? ShiftDirection::LEFT : ShiftDirection::RIGHT;
+    const auto result = builder.emitShift({direction, ShiftType::ROTATE},
+                                          IRType::I32, value, amount);
+    WriteRegister(*operands.rd, result, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IMIRLifter::liftBitManipulation(
+    const RV32IMInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::BitManipulationOp operation
+) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.rs1)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto source = ReadRegister(*operands.rs1, IRType::I32, builder);
+    const auto result = builder.emitBitManipulation(operation, IRType::I32, source);
+    WriteRegister(*operands.rd, result, builder);
+    return {};
 }
 
 IROperand

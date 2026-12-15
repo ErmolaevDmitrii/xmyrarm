@@ -188,6 +188,13 @@ RV32IMDecoder::decodeOpImmOpcodeInstruction (const std::uint32_t& word) const no
         case 0x1:
             if (funct7 == 0)
                 return InstructionOpcode::SLLI;
+            switch (word >> 20) {
+                case 0x600: return InstructionOpcode::CLZ;
+                case 0x601: return InstructionOpcode::CTZ;
+                case 0x602: return InstructionOpcode::CPOP;
+                case 0x604: return InstructionOpcode::SEXT_B;
+                case 0x605: return InstructionOpcode::SEXT_H;
+            }
             return std::nullopt;
         case 0x2:
             return InstructionOpcode::SLTI;
@@ -200,6 +207,12 @@ RV32IMDecoder::decodeOpImmOpcodeInstruction (const std::uint32_t& word) const no
                 return InstructionOpcode::SRLI;
             else if (funct7 == 0x20)
                 return InstructionOpcode::SRAI;
+            else if (funct7 == 0x30)
+                return InstructionOpcode::RORI;
+            else if ((word >> 20) == 0x287)
+                return InstructionOpcode::ORC_B;
+            else if ((word >> 20) == 0x698)
+                return InstructionOpcode::REV8;
             return std::nullopt;
         case 0x6:
             return InstructionOpcode::ORI;
@@ -251,6 +264,26 @@ RV32IMDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexc
         }
     }
 
+    if (funct7 == 0x05) {
+        switch (funct3) {
+            case 0x4: return InstructionOpcode::MIN;
+            case 0x5: return InstructionOpcode::MINU;
+            case 0x6: return InstructionOpcode::MAX;
+            case 0x7: return InstructionOpcode::MAXU;
+            default: return std::nullopt;
+        }
+    }
+    if (funct7 == 0x30) {
+        switch (funct3) {
+            case 0x1: return InstructionOpcode::ROL;
+            case 0x5: return InstructionOpcode::ROR;
+            default: return std::nullopt;
+        }
+    }
+    if (funct7 == 0x04 && funct3 == 0x4 && decodeRs2(word) == 0) {
+        return InstructionOpcode::ZEXT_H;
+    }
+
     switch (funct3) {
         case 0x0:
             if (funct7 == 0x00)
@@ -273,6 +306,8 @@ RV32IMDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexc
         case 0x4:
             if (funct7 == 0x00)
                 return InstructionOpcode::XOR;
+            else if (funct7 == 0x20)
+                return InstructionOpcode::XNOR;
             return std::nullopt;
         case 0x5:
             if (funct7 == 0x00)
@@ -283,10 +318,14 @@ RV32IMDecoder::decodeOpOpcodeInstruction (const std::uint32_t& word) const noexc
         case 0x6:
             if (funct7 == 0x00)
                 return InstructionOpcode::OR;
+            else if (funct7 == 0x20)
+                return InstructionOpcode::ORN;
             return std::nullopt;
         case 0x7:
             if (funct7 == 0x00)
                 return InstructionOpcode::AND;
+            else if (funct7 == 0x20)
+                return InstructionOpcode::ANDN;
             return std::nullopt;
         default:
             return std::nullopt;
@@ -385,6 +424,15 @@ RV32IMDecoder::decodeOperands(
         case InstructionOpcode::DIVU:
         case InstructionOpcode::REM:
         case InstructionOpcode::REMU:
+        case InstructionOpcode::ANDN:
+        case InstructionOpcode::ORN:
+        case InstructionOpcode::XNOR:
+        case InstructionOpcode::MIN:
+        case InstructionOpcode::MINU:
+        case InstructionOpcode::MAX:
+        case InstructionOpcode::MAXU:
+        case InstructionOpcode::ROL:
+        case InstructionOpcode::ROR:
             return Operands{
                 .rd  = decodeRd (word),
                 .rs1 = decodeRs1(word),
@@ -412,10 +460,23 @@ RV32IMDecoder::decodeOperands(
         case InstructionOpcode::SLLI:
         case InstructionOpcode::SRLI:
         case InstructionOpcode::SRAI:
+        case InstructionOpcode::RORI:
             return Operands{
                 .rd = decodeRd(word),
                 .rs1 = decodeRs1(word),
                 .shamt = decodeShamt(word)
+            };
+        case InstructionOpcode::CLZ:
+        case InstructionOpcode::CTZ:
+        case InstructionOpcode::CPOP:
+        case InstructionOpcode::SEXT_B:
+        case InstructionOpcode::SEXT_H:
+        case InstructionOpcode::ZEXT_H:
+        case InstructionOpcode::ORC_B:
+        case InstructionOpcode::REV8:
+            return Operands{
+                .rd = decodeRd(word),
+                .rs1 = decodeRs1(word)
             };
         case InstructionOpcode::SB:
         case InstructionOpcode::SH:

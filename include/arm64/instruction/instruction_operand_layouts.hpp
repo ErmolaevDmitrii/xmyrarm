@@ -42,6 +42,7 @@ enum class OperandLayout : std::uint8_t {
 
     // Four operands
     REG_REG_REG_REG,
+    REG_REG_REG_COND,
 
     INVALID
 };
@@ -138,6 +139,9 @@ inline OperandLayout getOperandLayout(
     if (matchesLayout<Reg, Reg, Reg, Reg>(operands))
         return OperandLayout::REG_REG_REG_REG;
 
+    if (matchesLayout<Reg, Reg, Reg, Cond>(operands))
+        return OperandLayout::REG_REG_REG_COND;
+
     return OperandLayout::INVALID;
 }
 
@@ -162,6 +166,11 @@ inline constexpr std::array logical {
     L::REG_REG_IMM,
     L::REG_REG_SHIFTED_REG
 };
+
+inline constexpr std::array logicalInverted { L::REG_REG_REG, L::REG_REG_SHIFTED_REG };
+inline constexpr std::array unaryRegister { L::REG_REG };
+inline constexpr std::array rotateVariable { L::REG_REG_REG };
+inline constexpr std::array conditionalSelect { L::REG_REG_REG_COND };
 
 // Shift
 inline constexpr std::array shift {
@@ -274,10 +283,20 @@ getSupportedLayouts(InstructionOpcode opcode) noexcept {
         case O::ORR:
         case O::EOR:
             return layouts::logical;
+        case O::BIC:
+        case O::ORN:
+        case O::EON:
+            return layouts::logicalInverted;
+        case O::CLZ:
+        case O::RBIT:
+        case O::REV:
+            return layouts::unaryRegister;
         case O::LSL:
         case O::LSR:
         case O::ASR:
             return layouts::shift;
+        case O::RORV:
+            return layouts::rotateVariable;
         case O::MOV:
             return layouts::move;
         case O::MOVZ:
@@ -289,6 +308,8 @@ getSupportedLayouts(InstructionOpcode opcode) noexcept {
             return layouts::compare;
         case O::CSET:
             return layouts::conditionalSet;
+        case O::CSEL:
+            return layouts::conditionalSelect;
         case O::LDR:
             return layouts::load;
         case O::LDRB:

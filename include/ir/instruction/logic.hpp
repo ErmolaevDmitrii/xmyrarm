@@ -13,8 +13,10 @@ namespace ir {
 enum class LogicOp {
     AND,
     OR,
-    XOR
-    // TODO need to be extended
+    XOR,
+    AND_NOT,
+    OR_NOT,
+    XNOR
 };
 
 class IRLogicInstruction final : public IRInstruction {

@@ -13,5 +13,6 @@
 #include "instruction/load.hpp"
 #include "instruction/store.hpp"
 #include "instruction/system.hpp"
+#include "instruction/bit_manipulation.hpp"
 
 #endif

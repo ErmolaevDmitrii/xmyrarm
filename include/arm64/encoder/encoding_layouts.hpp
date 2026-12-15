@@ -292,6 +292,44 @@ struct ShiftRegisterOperandLayout {
     }
 };
 
+struct DataProcessingOneSourceLayout {
+    static constexpr std::uint32_t FixedBits = 0x5AC00000u;
+
+    bool         sf     {};
+    std::uint8_t opcode {};
+    std::uint8_t rn     {};
+    std::uint8_t rd     {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return FixedBits                            |
+               EncodingField<31, 1>::encode(sf)    |
+               EncodingField<10, 6>::encode(opcode) |
+               EncodingField< 5, 5>::encode(rn)     |
+               EncodingField< 0, 5>::encode(rd);
+    }
+};
+
+struct ConditionalSelectLayout {
+    static constexpr std::uint32_t FixedBits = 0x1A800000u;
+
+    bool         sf   {};
+    std::uint8_t rm   {};
+    std::uint8_t cond {};
+    std::uint8_t rn   {};
+    std::uint8_t rd   {};
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return FixedBits                           |
+               EncodingField<31, 1>::encode(sf)   |
+               EncodingField<16, 5>::encode(rm)   |
+               EncodingField<12, 4>::encode(cond) |
+               EncodingField< 5, 5>::encode(rn)   |
+               EncodingField< 0, 5>::encode(rd);
+    }
+};
+
 struct ConditionalSetLayout {
     static constexpr std::uint32_t FixedBits =
         0x1A9F07E0u;

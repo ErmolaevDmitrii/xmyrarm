@@ -20,7 +20,11 @@ enum class ArithmeticOp {
     SDIV,
     UDIV,
     SREM,
-    UREM
+    UREM,
+    SMIN,
+    UMIN,
+    SMAX,
+    UMAX
 };
 
 class IRArithmeticInstruction final : public IRInstruction {

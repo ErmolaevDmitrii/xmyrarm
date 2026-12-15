@@ -42,11 +42,18 @@ getRegisterAccess(
         case O::AND:
         case O::ORR:
         case O::EOR:
+        case O::BIC:
+        case O::ORN:
+        case O::EON:
+        case O::CLZ:
+        case O::RBIT:
+        case O::REV:
 
         // Shift instructions.
         case O::LSL:
         case O::LSR:
         case O::ASR:
+        case O::RORV:
 
         // Data movement instructions.
         case O::MOV:
@@ -55,6 +62,7 @@ getRegisterAccess(
 
         // Conditional instructions.
         case O::CSET:
+        case O::CSEL:
 
         // Load instructions.
         case O::LDR:

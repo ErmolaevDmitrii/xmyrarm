@@ -31,6 +31,12 @@ getRegisterAccess(
         // Arithmetic instructions.
         case O::ADD:
         case O::SUB:
+        case O::MUL:
+        case O::SMULL:
+        case O::UMULL:
+        case O::SDIV:
+        case O::UDIV:
+        case O::MSUB:
 
         // Logical instructions.
         case O::AND:

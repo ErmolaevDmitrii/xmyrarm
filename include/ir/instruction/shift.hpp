@@ -17,7 +17,8 @@ enum class ShiftDirection {
 
 enum class ShiftType {
     LOGICAL,
-    ARITHMETIC
+    ARITHMETIC,
+    ROTATE
 };
 
 struct ShiftParameters {

@@ -69,6 +69,12 @@ public:
         IROperand rhs
     );
 
+    IRValue emitBitManipulation(
+        BitManipulationOp op,
+        IRType            type,
+        IROperand         source
+    );
+
     IRValue emitLoad(
         LoadParameters params,
         IRType         type,

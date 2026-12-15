@@ -61,7 +61,9 @@ flowchart TD
     Engine -->|ECALL| Syscalls
 ```
 
-`Translator` builds up to 32 guest instructions per block. The pass manager runs `ARM64MemoryLoweringPass`, `ARM64BlockExitLoweringPass`, `ARM64RegisterAllocationPass`, and `ARM64VerifyEncodablePass` in that order. Register allocation uses `ARM64RegisterLivenessPass`. When register pressure exceeds the available registers, the translator retries with a smaller block.
+`Translator` builds blocks without a fixed instruction count. Branches, jumps, and `ecall` end a block. If a later instruction cannot be fetched, decoded, or lifted, the valid prefix runs first and the error is reported when execution reaches that instruction.
+
+The pass manager runs `ARM64MemoryLoweringPass`, `ARM64BlockExitLoweringPass`, `ARM64RegisterAllocationPass`, and `ARM64VerifyEncodablePass` in that order. The allocator uses `ARM64RegisterLivenessPass` to reuse host registers as virtual registers expire. If too many values are live at once, the translator retries with a shorter block.
 
 ## Building
 

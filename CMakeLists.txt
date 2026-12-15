@@ -19,6 +19,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(xmyrarm
     src/main.cpp
+    src/elf/elf_parser.cpp
     src/riscv/decoder.cpp
     src/riscv/ir_lifter.cpp
     src/arm64/instruction/instruction_operand.cpp
@@ -35,7 +36,10 @@ add_executable(xmyrarm
     src/macos/memory_allocator.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp
-    src/jitCode.S
+    src/runtime/execution_engine.cpp
+    src/runtime/guest_memory.cpp
+    src/runtime/syscall_handler.cpp
+    src/runtime/translator.cpp
 )
 
 target_include_directories(xmyrarm PRIVATE include)

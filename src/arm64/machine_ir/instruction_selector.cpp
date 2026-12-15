@@ -283,29 +283,14 @@ ARM64InstructionSelector::selectArithmetics(
 ) {
     using ir::ArithmeticOp;
     using ir::IRArithmeticInstruction;
+    using O = InstructionOpcode;
 
     const auto& arithmetic =
         static_cast<const IRArithmeticInstruction&>(
             instruction
         );
 
-    InstructionOpcode opcode;
-
-    switch (arithmetic.getOperation()) {
-        case ArithmeticOp::ADD:
-            opcode = InstructionOpcode::ADD;
-            break;
-
-        case ArithmeticOp::SUB:
-            opcode = InstructionOpcode::SUB;
-            break;
-
-        default:
-            return std::unexpected(
-                InstructionSelectionError::UnsupportedInstruction
-            );
-    }
-
+    const auto operation = arithmetic.getOperation();
     const auto& sources     = arithmetic.getSources();
     const auto& destination = arithmetic.getDestination();
 
@@ -322,6 +307,9 @@ ARM64InstructionSelector::selectArithmetics(
         return std::unexpected(
             InstructionSelectionError::InvalidOperandWidth
         );
+    }
+    if (bits != 32 && operation != ArithmeticOp::ADD && operation != ArithmeticOp::SUB) {
+        return std::unexpected(InstructionSelectionError::InvalidOperandWidth);
     }
 
     auto rn = selectSource(sources[0], block);
@@ -342,18 +330,59 @@ ARM64InstructionSelector::selectArithmetics(
         return std::unexpected(rd.error());
     }
 
-    block.append(
-        ARM64Instruction {
-            opcode,
-            {
-                *rd,
-                *rn,
-                *rm
-            }
-        }
-    );
+    switch (operation) {
+        case ArithmeticOp::ADD:
+        case ArithmeticOp::SUB:
+            block.append({operation == ArithmeticOp::ADD ? O::ADD : O::SUB,
+                          {*rd, *rn, *rm}});
+            truncateNarrowResult(*rd, bits, block);
+            break;
+        case ArithmeticOp::MUL:
+            block.append({O::MUL, {*rd, *rn, *rm}});
+            break;
+        case ArithmeticOp::MUL_HIGH_SIGNED:
+        case ArithmeticOp::MUL_HIGH_UNSIGNED:
+        case ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED: {
+            const bool mixed = operation == ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED;
+            const auto product = block.createVirtualRegister(RegisterWidth::X);
+            const auto high = mixed ? block.createVirtualRegister(RegisterWidth::W) : *rd;
+            const RegisterOperand highX{high.reg, RegisterWidth::X};
+            block.append({operation == ArithmeticOp::MUL_HIGH_SIGNED ? O::SMULL : O::UMULL,
+                          {product, *rn, *rm}});
+            block.append({O::LSR, {highX, product, ImmediateOperand{32}}});
 
-    truncateNarrowResult(*rd, bits, block);
+            if (mixed) {
+                const auto signMask = block.createVirtualRegister(RegisterWidth::W);
+                const auto correction = block.createVirtualRegister(RegisterWidth::W);
+                block.append({O::ASR, {signMask, *rn, ImmediateOperand{31}}});
+                block.append({O::AND, {correction, signMask, *rm}});
+                block.append({O::SUB, {*rd, high, correction}});
+            }
+            break;
+        }
+        case ArithmeticOp::SDIV:
+        case ArithmeticOp::UDIV:
+        case ArithmeticOp::SREM:
+        case ArithmeticOp::UREM: {
+            const bool isSigned = operation == ArithmeticOp::SDIV ||
+                                  operation == ArithmeticOp::SREM;
+            const auto quotient = block.createVirtualRegister(RegisterWidth::W);
+            block.append({isSigned ? O::SDIV : O::UDIV, {quotient, *rn, *rm}});
+
+            if (operation == ArithmeticOp::SREM || operation == ArithmeticOp::UREM) {
+                block.append({O::MSUB, {*rd, quotient, *rm, *rn}});
+            } else {
+                const auto divisorIsZero = block.createVirtualRegister(RegisterWidth::W);
+                block.append({O::CMP, {*rm, ImmediateOperand{0}}});
+                block.append({O::CSET, {divisorIsZero, ConditionOperand{ConditionCode::EQ}}});
+                block.append({O::SUB, {*rd, quotient, divisorIsZero}});
+            }
+            break;
+        }
+        default:
+            return std::unexpected(InstructionSelectionError::UnsupportedInstruction);
+    }
+
     return {};
 }
 

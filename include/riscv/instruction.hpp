@@ -105,21 +105,31 @@ enum class InstructionOpcode : std::uint8_t {
 
     // System instructions (I-type)
     ECALL,
-    EBREAK
+    EBREAK,
+
+    // Integer multiplication and division (M extension)
+    MUL,
+    MULH,
+    MULHSU,
+    MULHU,
+    DIV,
+    DIVU,
+    REM,
+    REMU,
 };
 
-class RV32IInstruction final : public Instruction {
+class RV32IMInstruction final : public Instruction {
 public:
     InstructionOpcode opcode;
     Operands operands;
 
-    explicit RV32IInstruction(
+    explicit RV32IMInstruction(
         InstructionOpcode opcode,
         Operands operands
     ) : opcode(opcode), operands(operands) {}
 
     Architecture architecture() const noexcept override {
-        return Architecture::rv32i;
+        return Architecture::rv32im;
     }
 
     std::size_t size() const noexcept override {

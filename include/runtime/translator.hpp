@@ -52,8 +52,8 @@ using TranslationResult = std::expected<
     TranslationError
 >;
 
-using xmyrarm::riscv::RV32IDecoder;
-using xmyrarm::riscv::RV32IIRLifter;
+using xmyrarm::riscv::RV32IMDecoder;
+using xmyrarm::riscv::RV32IMIRLifter;
 using xmyrarm::ir::ir_lifter::IRBlockBuilder;
 using xmyrarm::arm64::ARM64InstructionSelector;
 using xmyrarm::arm64::ARM64MachineIRPassManager;
@@ -64,8 +64,8 @@ using xmyrarm::arm64::ARM64MachineIRBlock;
 class Translator {
 public:
     explicit Translator(
-        RV32IDecoder&              decoder,
-        RV32IIRLifter&             irLifter,
+        RV32IMDecoder&             decoder,
+        RV32IMIRLifter&            irLifter,
         ARM64InstructionSelector&  instructionSelector,
         ARM64MachineIRPassManager& passManager,
         ARM64Encoder&              encoder,
@@ -91,8 +91,8 @@ private:
     );
 
 private:
-    RV32IDecoder&              decoder_;
-    RV32IIRLifter&             irLifter_;
+    RV32IMDecoder&             decoder_;
+    RV32IMIRLifter&            irLifter_;
     ARM64InstructionSelector&  instructionSelector_;
     ARM64MachineIRPassManager& passManager_;
     ARM64Encoder&              encoder_;

@@ -40,6 +40,9 @@ enum class OperandLayout : std::uint8_t {
     REG_REG_SHIFTED_REG,
     REG_REG_EXTENDED_REG,
 
+    // Four operands
+    REG_REG_REG_REG,
+
     INVALID
 };
 
@@ -132,6 +135,9 @@ inline OperandLayout getOperandLayout(
     if (matchesLayout<Reg, Reg, ExR>(operands))
         return OperandLayout::REG_REG_EXTENDED_REG;
 
+    if (matchesLayout<Reg, Reg, Reg, Reg>(operands))
+        return OperandLayout::REG_REG_REG_REG;
+
     return OperandLayout::INVALID;
 }
 
@@ -146,6 +152,9 @@ inline constexpr std::array arithmetic {
     L::REG_REG_SHIFTED_REG,
     L::REG_REG_EXTENDED_REG
 };
+
+inline constexpr std::array multiplyDivide { L::REG_REG_REG };
+inline constexpr std::array multiplySubtract { L::REG_REG_REG_REG };
 
 // Logical
 inline constexpr std::array logical {
@@ -253,6 +262,14 @@ getSupportedLayouts(InstructionOpcode opcode) noexcept {
         case O::ADD:
         case O::SUB:
             return layouts::arithmetic;
+        case O::MUL:
+        case O::SMULL:
+        case O::UMULL:
+        case O::SDIV:
+        case O::UDIV:
+            return layouts::multiplyDivide;
+        case O::MSUB:
+            return layouts::multiplySubtract;
         case O::AND:
         case O::ORR:
         case O::EOR:

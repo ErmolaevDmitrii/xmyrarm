@@ -11,7 +11,7 @@
 namespace xmyrarm {
 namespace riscv {
 
-class RV32ICPUState final : public CPUState {
+class RV32IMCPUState final : public CPUState {
 public:
     static constexpr std::size_t GPR_COUNT    = 32;
     static constexpr std::size_t GPR_REG_ZERO = 0;

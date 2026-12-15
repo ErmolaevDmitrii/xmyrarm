@@ -53,6 +53,13 @@ ARM64Encoder::encode(
         case InstructionOpcode::ADD:
         case InstructionOpcode::SUB:
             return encodeArithmetics(*armInstr);
+        case InstructionOpcode::MUL:
+        case InstructionOpcode::SMULL:
+        case InstructionOpcode::UMULL:
+        case InstructionOpcode::SDIV:
+        case InstructionOpcode::UDIV:
+        case InstructionOpcode::MSUB:
+            return encodeMultiplyDivide(*armInstr);
         // Logical
         case InstructionOpcode::AND:
         case InstructionOpcode::ORR:
@@ -103,6 +110,52 @@ ARM64Encoder::encode(
             return fail(EncodeError::UnsupportedInstruction);
     }
     std::unreachable();
+}
+
+EncodeResult
+ARM64Encoder::encodeMultiplyDivide(const ARM64Instruction& instruction) const {
+    using O = InstructionOpcode;
+    const auto operands = instruction.getOperands();
+    const auto rd = getRegisterID(std::get<RegisterOperand>(operands[0]));
+    const auto rn = getRegisterID(std::get<RegisterOperand>(operands[1]));
+    const auto rm = getRegisterID(std::get<RegisterOperand>(operands[2]));
+    if (!rd || !rn || !rm) {
+        return fail(EncodeError::InvalidOperands);
+    }
+
+    MultiplyDivideLayout layout{.fixedBits = 0, .rm = *rm, .ra = 0, .rn = *rn, .rd = *rd};
+    switch (instruction.getOpcode()) {
+        case O::MUL:
+            layout.fixedBits = 0x1b000000;
+            layout.ra = 31;
+            break;
+        case O::SMULL:
+            layout.fixedBits = 0x9b200000;
+            layout.ra = 31;
+            break;
+        case O::UMULL:
+            layout.fixedBits = 0x9ba00000;
+            layout.ra = 31;
+            break;
+        case O::SDIV:
+            layout.fixedBits = 0x1ac00c00;
+            break;
+        case O::UDIV:
+            layout.fixedBits = 0x1ac00800;
+            break;
+        case O::MSUB: {
+            const auto ra = getRegisterID(std::get<RegisterOperand>(operands[3]));
+            if (!ra) {
+                return fail(EncodeError::InvalidOperands);
+            }
+            layout.fixedBits = 0x1b008000;
+            layout.ra = *ra;
+            break;
+        }
+        default:
+            return fail(EncodeError::UnsupportedOpcode);
+    }
+    return wordToBytes(layout.encode());
 }
 
 EncodeResult

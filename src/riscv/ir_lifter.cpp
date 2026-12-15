@@ -4,7 +4,7 @@ namespace xmyrarm {
 namespace riscv {
 
 IRLiftResult
-RV32IIRLifter::lift(
+RV32IMIRLifter::lift(
     const Instruction&   instruction,
     const std::uint64_t& guestInstructionPC,
     IRBlockBuilder&      builder
@@ -15,14 +15,14 @@ RV32IIRLifter::lift(
         );
     }
 
-    if (instruction.architecture() != Architecture::rv32i) {
+    if (instruction.architecture() != Architecture::rv32im) {
         return std::unexpected(
             IRLiftError::ArchitectureMismatch
         );
     }
 
     const auto rvInstr =
-        dynamic_cast<const RV32IInstruction*>(&instruction);
+        dynamic_cast<const RV32IMInstruction*>(&instruction);
 
     if (rvInstr == nullptr) {
         return std::unexpected(
@@ -30,12 +30,14 @@ RV32IIRLifter::lift(
         );
     }
 
+    using ir::ArithmeticOp;
+
     switch(rvInstr->opcode) {
         // Register-register arithmetic (R-type)
         case InstructionOpcode::ADD:
-            return liftAdd(*rvInstr, builder);
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::ADD);
         case InstructionOpcode::SUB:
-            return liftSub(*rvInstr, builder);
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SUB);
         case InstructionOpcode::SLL:
             return liftSll(*rvInstr, builder);
         case InstructionOpcode::SLT:
@@ -52,6 +54,22 @@ RV32IIRLifter::lift(
             return liftOr(*rvInstr, builder);
         case InstructionOpcode::AND:
             return liftAnd(*rvInstr, builder);
+        case InstructionOpcode::MUL:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL);
+        case InstructionOpcode::MULH:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_SIGNED);
+        case InstructionOpcode::MULHSU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_SIGNED_UNSIGNED);
+        case InstructionOpcode::MULHU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::MUL_HIGH_UNSIGNED);
+        case InstructionOpcode::DIV:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SDIV);
+        case InstructionOpcode::DIVU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UDIV);
+        case InstructionOpcode::REM:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::SREM);
+        case InstructionOpcode::REMU:
+            return liftRegisterArithmetic(*rvInstr, builder, ArithmeticOp::UREM);
         // Register-immediate arithmetic (I-type)
         case InstructionOpcode::ADDI:
             return liftAddi(*rvInstr, builder);
@@ -135,7 +153,7 @@ RV32IIRLifter::lift(
 }
 
 IROperand
-RV32IIRLifter::ReadRegister(
+RV32IMIRLifter::ReadRegister(
     const std::uint8_t& reg,
     const IRType&       type,
     IRBlockBuilder&     builder
@@ -154,7 +172,7 @@ RV32IIRLifter::ReadRegister(
 }
 
 void
-RV32IIRLifter::WriteRegister(
+RV32IMIRLifter::WriteRegister(
     const std::uint8_t& reg,
     const IRValue&    value,
     IRBlockBuilder&     builder
@@ -170,12 +188,11 @@ RV32IIRLifter::WriteRegister(
 }
 
 IRLiftResult
-RV32IIRLifter::liftAdd(
-    const RV32IInstruction& instruction,
-    IRBlockBuilder&         builder
+RV32IMIRLifter::liftRegisterArithmetic(
+    const RV32IMInstruction& instruction,
+    IRBlockBuilder&         builder,
+    ir::ArithmeticOp        operation
 ) {
-    using ir::ArithmeticOp;
-
     if (instruction.operands.rs1 == std::nullopt ||
         instruction.operands.rs2 == std::nullopt ||
         instruction.operands.rd  == std::nullopt) {
@@ -206,7 +223,7 @@ RV32IIRLifter::liftAdd(
     );
 
     IRValue dst = builder.emitArithmetic(
-        ArithmeticOp::ADD,
+        operation,
         IRType::I32,
         lhs,
         rhs
@@ -222,8 +239,8 @@ RV32IIRLifter::liftAdd(
 }
 
 IRLiftResult
-RV32IIRLifter::liftAddi(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftAddi(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -274,60 +291,8 @@ RV32IIRLifter::liftAddi(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSub(
-    const RV32IInstruction& instruction,
-    IRBlockBuilder&         builder
-) {
-    using ir::ArithmeticOp;
-
-    if (instruction.operands.rs1 == std::nullopt ||
-        instruction.operands.rs2 == std::nullopt ||
-        instruction.operands.rd  == std::nullopt) {
-        return std::unexpected(
-            IRLiftError::InvalidInstruction
-        );
-    }
-
-    std::uint8_t reg1    = *instruction.operands.rs1;
-    std::uint8_t reg2    = *instruction.operands.rs2;
-    std::uint8_t reg_dst = *instruction.operands.rd;
-
-    if (reg1 > 31 || reg2 > 31 || reg_dst > 31) {
-        return std::unexpected(
-            IRLiftError::InvalidInstruction
-        );
-    }
-
-    IROperand lhs = ReadRegister(
-        reg1,
-        IRType::I32,
-        builder
-    );
-    IROperand rhs = ReadRegister(
-        reg2,
-        IRType::I32,
-        builder
-    );
-
-    IRValue dst = builder.emitArithmetic(
-        ArithmeticOp::SUB,
-        IRType::I32,
-        lhs,
-        rhs
-    );
-
-    WriteRegister(
-        reg_dst,
-        dst,
-        builder
-    );
-
-    return {};
-}
-
-IRLiftResult
-RV32IIRLifter::liftAnd(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftAnd(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -378,8 +343,8 @@ RV32IIRLifter::liftAnd(
 }
 
 IRLiftResult
-RV32IIRLifter::liftOr(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftOr(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -430,8 +395,8 @@ RV32IIRLifter::liftOr(
 }
 
 IRLiftResult
-RV32IIRLifter::liftXor(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftXor(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -482,8 +447,8 @@ RV32IIRLifter::liftXor(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSll(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSll(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -555,8 +520,8 @@ RV32IIRLifter::liftSll(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSrl(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSrl(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -628,8 +593,8 @@ RV32IIRLifter::liftSrl(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSra(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSra(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -701,8 +666,8 @@ RV32IIRLifter::liftSra(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSlli(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSlli(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -767,8 +732,8 @@ RV32IIRLifter::liftSlli(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSrli(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSrli(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -833,8 +798,8 @@ RV32IIRLifter::liftSrli(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSrai(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSrai(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ShiftParameters;
@@ -899,8 +864,8 @@ RV32IIRLifter::liftSrai(
 }
 
 IRLiftResult
-RV32IIRLifter::liftAndi(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftAndi(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -950,8 +915,8 @@ RV32IIRLifter::liftAndi(
 }
 
 IRLiftResult
-RV32IIRLifter::liftOri(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftOri(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -1001,8 +966,8 @@ RV32IIRLifter::liftOri(
 }
 
 IRLiftResult
-RV32IIRLifter::liftXori(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftXori(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::LogicOp;
@@ -1052,8 +1017,8 @@ RV32IIRLifter::liftXori(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSlt(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSlt(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::CompareOp;
@@ -1104,8 +1069,8 @@ RV32IIRLifter::liftSlt(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSltu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSltu(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::CompareOp;
@@ -1156,8 +1121,8 @@ RV32IIRLifter::liftSltu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSlti(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSlti(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::CompareOp;
@@ -1207,8 +1172,8 @@ RV32IIRLifter::liftSlti(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSltiu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSltiu(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::CompareOp;
@@ -1258,8 +1223,8 @@ RV32IIRLifter::liftSltiu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLb(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLb(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1322,8 +1287,8 @@ RV32IIRLifter::liftLb(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLh(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLh(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1386,8 +1351,8 @@ RV32IIRLifter::liftLh(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLw(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLw(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1450,8 +1415,8 @@ RV32IIRLifter::liftLw(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLbu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLbu(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1514,8 +1479,8 @@ RV32IIRLifter::liftLbu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLhu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLhu(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1578,8 +1543,8 @@ RV32IIRLifter::liftLhu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSb(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSb(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1642,8 +1607,8 @@ RV32IIRLifter::liftSb(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSh(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSh(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1706,8 +1671,8 @@ RV32IIRLifter::liftSh(
 }
 
 IRLiftResult
-RV32IIRLifter::liftSw(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftSw(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     using ir::ArithmeticOp;
@@ -1770,8 +1735,8 @@ RV32IIRLifter::liftSw(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBeq(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBeq(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -1833,8 +1798,8 @@ RV32IIRLifter::liftBeq(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBne(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBne(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -1896,8 +1861,8 @@ RV32IIRLifter::liftBne(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBlt(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBlt(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -1959,8 +1924,8 @@ RV32IIRLifter::liftBlt(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBge(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBge(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -2022,8 +1987,8 @@ RV32IIRLifter::liftBge(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBltu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBltu(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -2085,8 +2050,8 @@ RV32IIRLifter::liftBltu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftBgeu(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftBgeu(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -2148,8 +2113,8 @@ RV32IIRLifter::liftBgeu(
 }
 
 IRLiftResult
-RV32IIRLifter::liftLui(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftLui(
+    const RV32IMInstruction& instruction,
     IRBlockBuilder&         builder
 ) {
     const auto& operands = instruction.operands;
@@ -2167,8 +2132,8 @@ RV32IIRLifter::liftLui(
 }
 
 IRLiftResult
-RV32IIRLifter::liftEcall(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftEcall(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -2182,8 +2147,8 @@ RV32IIRLifter::liftEcall(
 }
 
 IRLiftResult
-RV32IIRLifter::liftJal(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftJal(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {
@@ -2241,8 +2206,8 @@ RV32IIRLifter::liftJal(
 }
 
 IRLiftResult
-RV32IIRLifter::liftJalr(
-    const RV32IInstruction& instruction,
+RV32IMIRLifter::liftJalr(
+    const RV32IMInstruction& instruction,
     const std::uint64_t&    guestInstructionPC,
     IRBlockBuilder&         builder
 ) {

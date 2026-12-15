@@ -117,6 +117,7 @@ private:
 
     [[nodiscard]]
     ValidationResult validateArithmetics(void) const noexcept;
+    ValidationResult validateMultiplyDivide() const noexcept;
     [[nodiscard]]
 
     ValidationResult validateLogical(void) const noexcept;

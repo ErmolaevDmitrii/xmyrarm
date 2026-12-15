@@ -6,6 +6,23 @@
 namespace xmyrarm {
 namespace arm64 {
 
+struct MultiplyDivideLayout {
+    std::uint32_t fixedBits;
+    std::uint8_t rm;
+    std::uint8_t ra;
+    std::uint8_t rn;
+    std::uint8_t rd;
+
+    [[nodiscard]]
+    constexpr std::uint32_t encode() const noexcept {
+        return fixedBits                        |
+               EncodingField<16, 5>::encode(rm) |
+               EncodingField<10, 5>::encode(ra) |
+               EncodingField<5, 5>::encode(rn)  |
+               EncodingField<0, 5>::encode(rd);
+    }
+};
+
 struct AddSubImmediateLayout {
     static constexpr std::uint32_t FixedBits =
         0x11000000u;

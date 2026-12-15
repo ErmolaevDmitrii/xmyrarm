@@ -10,6 +10,12 @@ enum class InstructionOpcode : std::uint8_t {
     // Arithmetic
     ADD,
     SUB,
+    MUL,
+    SMULL,
+    UMULL,
+    SDIV,
+    UDIV,
+    MSUB,
 
     // Logical
     AND,

@@ -227,6 +227,13 @@ ARM64Instruction::validateOperands(void) const noexcept {
         case O::ADD:
         case O::SUB:
             return validateArithmetics();
+        case O::MUL:
+        case O::SMULL:
+        case O::UMULL:
+        case O::SDIV:
+        case O::UDIV:
+        case O::MSUB:
+            return validateMultiplyDivide();
         case O::AND:
         case O::ORR:
         case O::EOR:
@@ -272,6 +279,24 @@ ARM64Instruction::validateOperands(void) const noexcept {
                 ValidationError::UnsupportedOpcode
             );
     }
+}
+
+[[nodiscard]]
+ValidationResult
+ARM64Instruction::validateMultiplyDivide() const noexcept {
+    const bool widening = opcode_ == InstructionOpcode::SMULL ||
+                          opcode_ == InstructionOpcode::UMULL;
+    for (std::size_t index = 0; index < operands_.size(); ++index) {
+        const auto& reg = std::get<RegisterOperand>(operands_[index]);
+        if (reg.getRegisterType() == RegisterType::SP) {
+            return fail(ValidationError::InvalidRegister);
+        }
+        const auto width = widening && index == 0 ? RegisterWidth::X : RegisterWidth::W;
+        if (reg.width != width) {
+            return fail(ValidationError::InvalidRegisterWidth);
+        }
+    }
+    return {};
 }
 
 [[nodiscard]]

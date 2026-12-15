@@ -24,6 +24,9 @@ private:
     ) const;
 
     [[nodiscard]]
+    EncodeResult encodeMultiplyDivide(const ARM64Instruction& instruction) const;
+
+    [[nodiscard]]
     EncodeResult encodeLogical(
         const ARM64Instruction& instruction
     ) const;

@@ -5,26 +5,6 @@ namespace interpreter {
 
 namespace {
 
-enum class HelperErrorCode : std::uint8_t {
-    InvalidMemoryAccessSize
-};
-
-using HelperError = std::variant<
-    IRExecutionContextError,
-    runtime::GuestMemoryError,
-    HelperErrorCode
->;
-
-using OperandResult = std::expected<
-    std::uint64_t,
-    HelperError
->;
-
-using OperationResult = std::expected<
-    void,
-    HelperError
->;
-
 [[nodiscard]]
 IRExecutionError
 toExecutionError(
@@ -146,6 +126,17 @@ IRExecutionContext::GetValueResult resolveOperand(
     );
 }
 
+[[nodiscard]]
+IRExecutionContext::GetValueResult resolveAddress(
+    const IROperand&          operand,
+    const IRExecutionContext& context
+) {
+    if (const auto* immediate = std::get_if<IRImmediate>(&operand)) {
+        return immediate->value;
+    }
+
+    return context.getValue(std::get<IRValue>(operand));
+}
 
 [[nodiscard]]
 IRExecutionContext::DefineValueResult defineDestination(
@@ -236,25 +227,24 @@ IRInterpreter::OperationResult writeGuestRegister(
 }
 
 [[nodiscard]]
-OperandResult readMemory(
+IRInterpreter::OperandResult readMemory(
     std::uint64_t             address,
     std::size_t               size,
     const IRExecutionContext& context
 ) {
     if (size == 0 || size > sizeof(std::uint64_t)) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidMemoryAccessSize
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
     }
 
     auto result = context.memory().read(address, size);
 
     if (!result) {
-        return std::unexpected(
-            HelperError{result.error()}
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::GuestMemoryAccessFailed,
+            .memoryError = result.error()
+        });
     }
 
     std::uint64_t value = 0;
@@ -269,26 +259,25 @@ OperandResult readMemory(
 }
 
 [[nodiscard]]
-OperationResult writeMemory(
+IRInterpreter::OperationResult writeMemory(
     std::uint64_t       address,
     std::uint64_t       value,
     std::size_t         size,
     IRExecutionContext& context
 ) {
     if (size == 0 || size > sizeof(std::uint64_t)) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidMemoryAccessSize
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
     }
 
     auto result = context.memory().write(address, size);
 
     if (!result) {
-        return std::unexpected(
-            HelperError{result.error()}
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::GuestMemoryAccessFailed,
+            .memoryError = result.error()
+        });
     }
 
     for (std::size_t i = 0; i < size; ++i) {
@@ -690,10 +679,7 @@ IRInterpreter::executeBranch(
         ? params.takenTarget
         : params.notTakenTarget;
 
-    const auto* immediate = std::get_if<IRImmediate>(&targetOperand);
-    const auto targetResult = immediate
-        ? IRExecutionContext::GetValueResult{immediate->value}
-        : context.getValue(std::get<IRValue>(targetOperand));
+    const auto targetResult = resolveAddress(targetOperand, context);
 
     if (!targetResult) {
         return std::unexpected(toExecutionError(targetResult.error()));
@@ -1318,6 +1304,225 @@ IRInterpreter::executeBitManipulation(
         return std::unexpected(
             toExecutionError(destinationResult.error())
         );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeLoad(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::LoadExtension;
+    using ir::IRLoadInstruction;
+
+    const auto& load =
+        static_cast<const IRLoadInstruction&>(instruction);
+
+    const auto params      = load.getParameters();
+    const auto sources     = load.getSources();
+    const auto destination = load.getDestination();
+
+    if (sources.size() != 1 || !destination.has_value()) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const unsigned accessBits =
+        getTypeBitWidth(params.accessType);
+
+    const unsigned destinationBits =
+        getTypeBitWidth(destination->type);
+
+    const auto addressType = std::visit(
+        [](const auto& operand) {
+            return operand.type;
+        },
+        sources.front()
+    );
+    const unsigned addressBits = getTypeBitWidth(addressType);
+
+    if (accessBits == 0 ||
+        accessBits % 8 != 0 ||
+        destinationBits < accessBits ||
+        (addressBits != 32 && addressBits != 64)) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    if (params.extension != LoadExtension::NONE &&
+        params.extension != LoadExtension::ZERO &&
+        params.extension != LoadExtension::SIGN) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::UnsupportedOperation
+        });
+    }
+
+    if (params.extension == LoadExtension::NONE &&
+        destinationBits != accessBits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto addressResult = resolveAddress(
+        sources.front(),
+        context
+    );
+
+    if (!addressResult) {
+        return std::unexpected(
+            toExecutionError(addressResult.error())
+        );
+    }
+
+    const std::size_t accessSize = accessBits / 8;
+
+    auto memoryResult = readMemory(
+        *addressResult,
+        accessSize,
+        context
+    );
+
+    if (!memoryResult) {
+        return std::unexpected(memoryResult.error());
+    }
+
+    const std::uint64_t value = params.extension == LoadExtension::SIGN
+        ? static_cast<std::uint64_t>(interpretSigned(*memoryResult, params.accessType))
+        : *memoryResult;
+
+    auto destinationResult = defineDestination(
+        *destination,
+        value,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeStore(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::StoreExtension;
+    using ir::IRStoreInstruction;
+
+    const auto& store =
+        static_cast<const IRStoreInstruction&>(instruction);
+
+    const auto& params  = store.getParameters();
+    const auto sources  = store.getSources();
+
+    if (sources.size() != 2 || store.hasDestination()) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto valueType = std::visit(
+        [](const auto& operand) {
+            return operand.type;
+        },
+        sources[0]
+    );
+
+    const auto addressType = std::visit(
+        [](const auto& operand) {
+            return operand.type;
+        },
+        sources[1]
+    );
+
+    const unsigned valueBits  = getTypeBitWidth(valueType);
+    const unsigned accessBits = getTypeBitWidth(params.accessType);
+    const unsigned addressBits = getTypeBitWidth(addressType);
+
+    if (accessBits == 0 ||
+        accessBits % 8 != 0 ||
+        valueBits == 0 ||
+        (addressBits != 32 && addressBits != 64)) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto valueResult = resolveOperand(
+        sources[0],
+        context
+    );
+
+    if (!valueResult) {
+        return std::unexpected(
+            toExecutionError(valueResult.error())
+        );
+    }
+
+    std::uint64_t value =
+        truncateToType(*valueResult, valueType);
+
+    switch (params.extension) {
+        case StoreExtension::NONE:
+            if (valueBits < accessBits) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidOperandType
+                });
+            }
+            break;
+        case StoreExtension::ZERO:
+            break;
+        case StoreExtension::SIGN:
+            value = static_cast<std::uint64_t>(
+                interpretSigned(value, valueType)
+            );
+            break;
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    value = truncateToType(
+        value,
+        params.accessType
+    );
+
+    auto addressResult = resolveAddress(
+        sources[1],
+        context
+    );
+
+    if (!addressResult) {
+        return std::unexpected(
+            toExecutionError(addressResult.error())
+        );
+    }
+
+    const std::size_t accessSize = accessBits / 8;
+
+    auto memoryResult = writeMemory(
+        *addressResult,
+        value,
+        accessSize,
+        context
+    );
+
+    if (!memoryResult) {
+        return std::unexpected(memoryResult.error());
     }
 
     return IRExecutionResult{

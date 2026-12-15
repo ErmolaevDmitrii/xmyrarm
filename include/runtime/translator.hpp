@@ -17,6 +17,7 @@
 #include "../arm64/machine_ir/machine_ir_block.hpp"
 #include "../arm64/machine_ir/instruction_selector.hpp"
 #include "../arm64/encoder/encoder.hpp"
+#include "../ir/ir_basic_block.hpp"
 #include "../macos/memory_allocator.hpp"
 #include "../riscv/ir_lifter.hpp"
 #include "../riscv/decoder.hpp"
@@ -98,14 +99,17 @@ private:
     ARM64Encoder&              encoder_;
     MacOSMemoryAllocator&      memoryAllocator_;
 
-    static constexpr std::size_t maxBlockInstructions_ = 32;
+    using BlockBuildResult = std::expected<ir::IRBasicBlock, TranslationError>;
 
     [[nodiscard]]
-    TranslationResult translateBlock(
+    BlockBuildResult buildBlock(
         std::uint64_t      guestPC,
         const GuestMemory& memory,
-        std::size_t        maxInstructions
+        std::optional<std::size_t> instructionLimit
     );
+
+    [[nodiscard]]
+    TranslationResult translateBlock(const ir::IRBasicBlock& irBlock);
 
     [[nodiscard]]
     static bool isRegisterAllocationFailure(

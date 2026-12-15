@@ -5,6 +5,12 @@
 namespace xmyrarm {
 namespace runtime {
 
+namespace {
+
+constexpr std::size_t guestInstructionSize = 4;
+
+}
+
 Translator::Translator(
     RV32IM_ZbbDecoder&         decoder,
     RV32IM_ZbbIRLifter&        irLifter,
@@ -26,27 +32,34 @@ Translator::translate(
     std::uint64_t      guestPC,
     const GuestMemory& memory
 ) {
-    static_assert(maxBlockInstructions_ > 0);
-
-    std::size_t maxInstructions = maxBlockInstructions_;
+    std::optional<std::size_t> instructionLimit;
 
     while (true) {
-        auto result = translateBlock(
-            guestPC,
-            memory,
-            maxInstructions
-        );
+        auto block = buildBlock(guestPC, memory, instructionLimit);
+        if (!block) {
+            const auto& error = block.error();
+            if (error.code == TranslationErrorCode::BlockBuildingFailed &&
+                error.instructionIndex.value_or(0) > 0) {
+                // Execute the valid prefix before retrying the failed instruction at its PC.
+                instructionLimit = error.instructionIndex;
+                continue;
+            }
+            return std::unexpected(error);
+        }
+
+        auto result = translateBlock(*block);
 
         if (result) {
             return result;
         }
 
+        const auto instructionCount = block->getGuestBlockSize() / guestInstructionSize;
         if (!isRegisterAllocationFailure(result.error()) ||
-            maxInstructions == 1) {
+            instructionCount == 1) {
             return result;
         }
 
-        maxInstructions /= 2;
+        instructionLimit = instructionCount / 2;
     }
 }
 
@@ -60,17 +73,14 @@ Translator::isRegisterAllocationFailure(
                arm64::PassErrorCode::RegisterPressureExceeded;
 }
 
-TranslationResult
-Translator::translateBlock(
+Translator::BlockBuildResult
+Translator::buildBlock(
     std::uint64_t      guestPC,
     const GuestMemory& memory,
-    std::size_t        maxInstructions
+    std::optional<std::size_t> instructionLimit
 ) {
     using E = TranslationErrorCode;
     using ir::IRBasicBlock;
-
-    constexpr std::size_t guestInstructionSize = 4;
-    constexpr std::size_t codeAlignment = 4;
 
     if (guestPC > std::numeric_limits<std::uint32_t>::max() ||
         guestPC % guestInstructionSize != 0) {
@@ -89,7 +99,7 @@ Translator::translateBlock(
         static_cast<std::uint32_t>(guestPC);
 
     for (std::size_t index = 0;
-         index < maxInstructions;
+         !instructionLimit || index < *instructionLimit;
          ++index) {
 
         auto bytesResult = memory.fetch(
@@ -145,15 +155,16 @@ Translator::translateBlock(
 
         pc += guestInstructionSize;
 
-        if (builder.isTerminated() || pc == 0) {
+        if (builder.isTerminated()) {
+            break;
+        }
+        if (pc == 0) {
+            builder.emitJump(builder.createImmediate(ir::IRType::U32, pc));
             break;
         }
     }
 
-    const std::size_t guestSize =
-        irBlock.getGuestBlockSize();
-
-    if (guestSize == 0) {
+    if (irBlock.getGuestBlockSize() == 0) {
         return std::unexpected(
             TranslationError {
                 .code    = E::EmptyIRBlock,
@@ -161,6 +172,15 @@ Translator::translateBlock(
             }
         );
     }
+
+    return irBlock;
+}
+
+TranslationResult
+Translator::translateBlock(const ir::IRBasicBlock& irBlock) {
+    using E = TranslationErrorCode;
+    constexpr std::size_t codeAlignment = 4;
+    const auto guestPC = irBlock.getGuestBlockStartPC();
 
     auto selectionResult =
         instructionSelector_.select(irBlock);
@@ -254,7 +274,7 @@ Translator::translateBlock(
 
     return TranslationBlock{
         guestPC,
-        guestSize,
+        irBlock.getGuestBlockSize(),
         bytes.size(),
         reinterpret_cast<TranslationBlockEntry>(
             const_cast<void*>(codeRegion.addr)

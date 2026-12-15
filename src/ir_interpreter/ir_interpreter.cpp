@@ -562,7 +562,9 @@ IRInterpreter::executeArithmetic(
     );
 
     if (!destinationResult) {
-        return std::unexpected(toExecutionError(destinationResult.error()));
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
     }
 
     return IRExecutionResult {
@@ -570,7 +572,172 @@ IRInterpreter::executeArithmetic(
     };
 }
 
+IRInterpreter::ExecutionResult
+IRInterpreter::executeBranch(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::CompareOp;
+    using ir::IRBranchInstruction;
 
+    const auto& branch =
+        static_cast<const IRBranchInstruction&>(instruction);
+
+    const auto sources = branch.getSources();
+    const auto& params = branch.getParameters();
+
+    if (sources.size() != 4) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto getOperandType = [](const ir::IROperand& operand) {
+        return std::visit(
+            [](const auto& value) {
+                return value.type;
+            },
+            operand
+        );
+    };
+
+    const auto lhsType = getOperandType(sources[0]);
+    const auto rhsType = getOperandType(sources[1]);
+
+    const unsigned lhsBits = getTypeBitWidth(lhsType);
+    const unsigned rhsBits = getTypeBitWidth(rhsType);
+
+    if (lhsBits == 0 || lhsBits != rhsBits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const auto condition = params.condition;
+
+    if (lhsType != rhsType &&
+        condition != CompareOp::EQUAL &&
+        condition != CompareOp::NOTEQUAL) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    const unsigned takenTargetBits =
+        getTypeBitWidth(getOperandType(params.takenTarget));
+
+    const unsigned notTakenTargetBits =
+        getTypeBitWidth(getOperandType(params.notTakenTarget));
+
+    if ((takenTargetBits    != 32 && takenTargetBits    != 64) ||
+        (notTakenTargetBits != 32 && notTakenTargetBits != 64) ||
+        takenTargetBits != notTakenTargetBits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto lhsResult = resolveOperand(sources[0], context);
+
+    if (!lhsResult) {
+        return std::unexpected(toExecutionError(lhsResult.error()));
+    }
+
+    auto rhsResult = resolveOperand(sources[1], context);
+
+    if (!rhsResult) {
+        return std::unexpected(toExecutionError(rhsResult.error()));
+    }
+
+    const std::uint64_t lhs =
+        truncateToType(*lhsResult, lhsType);
+
+    const std::uint64_t rhs =
+        truncateToType(*rhsResult, rhsType);
+
+    const bool isSigned =
+        lhsType == ir::IRType::I8  ||
+        lhsType == ir::IRType::I16 ||
+        lhsType == ir::IRType::I32 ||
+        lhsType == ir::IRType::I64;
+
+    const std::int64_t signedLhs =
+        interpretSigned(lhs, lhsType);
+
+    const std::int64_t signedRhs =
+        interpretSigned(rhs, rhsType);
+
+    bool conditionMet = false;
+
+    switch (condition) {
+        case CompareOp::EQUAL:
+            conditionMet = lhs == rhs;
+            break;
+        case CompareOp::NOTEQUAL:
+            conditionMet = lhs != rhs;
+            break;
+        case CompareOp::LESS:
+            conditionMet = isSigned
+                ? signedLhs < signedRhs
+                : lhs < rhs;
+            break;
+        case CompareOp::LESSEQUAL:
+            conditionMet = isSigned
+                ? signedLhs <= signedRhs
+                : lhs <= rhs;
+            break;
+        case CompareOp::GREATER:
+            conditionMet = isSigned
+                ? signedLhs > signedRhs
+                : lhs > rhs;
+            break;
+        case CompareOp::GREATEREQUAL:
+            conditionMet = isSigned
+                ? signedLhs >= signedRhs
+                : lhs >= rhs;
+            break;
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
+
+    const auto& targetOperand = conditionMet
+        ? params.takenTarget
+        : params.notTakenTarget;
+
+    const auto* immediate = std::get_if<IRImmediate>(&targetOperand);
+    const auto targetResult = immediate
+        ? IRExecutionContext::GetValueResult{immediate->value}
+        : context.getValue(std::get<IRValue>(targetOperand));
+
+    if (!targetResult) {
+        return std::unexpected(toExecutionError(targetResult.error()));
+    }
+
+    const std::uint64_t target = *targetResult;
+
+    if (target >= GuestMemory::addressSpaceSize) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidControlFlow
+        });
+    }
+
+    constexpr unsigned guestInstructionAlignment = 4;
+    if (target % guestInstructionAlignment != 0) {
+        return std::unexpected(IRExecutionError{
+            .code = conditionMet
+                ? IRExecutionErrorCode::InstructionAddressMisaligned
+                : IRExecutionErrorCode::InvalidControlFlow
+        });
+    }
+
+    context.cpuState().setPC(target);
+
+    return IRExecutionResult {
+        .status = IRExecutionStatus::ControlTransfer
+    };
+}
 
 }
 }

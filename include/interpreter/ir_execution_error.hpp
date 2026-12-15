@@ -29,7 +29,8 @@ enum class IRExecutionErrorCode : std::uint8_t {
     GuestMemoryAccessFailed,
 
     InvalidControlFlow,
-    UnsupportedOperation
+    UnsupportedOperation,
+    InstructionAddressMisaligned
 };
 
 struct IRExecutionError {

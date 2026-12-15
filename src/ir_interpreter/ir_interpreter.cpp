@@ -298,10 +298,9 @@ IRInterpreter::execute(
     const IRBasicBlock& block,
     IRExecutionContext& context
 ) const {
-    const auto instructions   = block.getInstructions();
     const auto guestBlockSize = block.getGuestBlockSize();
 
-    if (instructions.empty() || guestBlockSize == 0) {
+    if (guestBlockSize == 0) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });

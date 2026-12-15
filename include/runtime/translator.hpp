@@ -4,14 +4,11 @@
 #include <cstdint>
 #include <cstddef>
 #include <expected>
-#include <optional>
 #include <vector>
-#include <limits>
-#include <span>
-#include <utility>
-
 
 #include "translation_block.hpp"
+#include "translation_error.hpp"
+#include "rv32_block_lifter.hpp"
 #include "guest_memory.hpp"
 #include "../arm64/machine_ir/machine_ir_pass_manager.hpp"
 #include "../arm64/machine_ir/machine_ir_block.hpp"
@@ -24,29 +21,6 @@
 
 namespace xmyrarm {
 namespace runtime {
-
-enum class TranslationErrorCode : std::uint8_t {
-    InvalidGuestPC,
-    BlockBuildingFailed,
-    EmptyIRBlock,
-    InstructionSelectionFailed,
-    MachineIRPassFailed,
-    EmptyMachineIRBlock,
-    EncodingFailed,
-    InvalidEncodingSize,
-    MemoryAllocationFailed,
-    InvalidCodeRegion
-};
-
-struct TranslationError {
-    TranslationErrorCode code;
-
-    std::uint64_t guestPC{};
-
-    std::optional<std::size_t> instructionIndex{};
-
-    std::optional<arm64::PassError> passError{};
-};
 
 using TranslationResult = std::expected<
     TranslationBlock,
@@ -92,21 +66,11 @@ private:
     );
 
 private:
-    RV32IM_ZbbDecoder&         decoder_;
-    RV32IM_ZbbIRLifter&        irLifter_;
+    RV32BlockLifter            blockLifter_;
     ARM64InstructionSelector&  instructionSelector_;
     ARM64MachineIRPassManager& passManager_;
     ARM64Encoder&              encoder_;
     MacOSMemoryAllocator&      memoryAllocator_;
-
-    using BlockBuildResult = std::expected<ir::IRBasicBlock, TranslationError>;
-
-    [[nodiscard]]
-    BlockBuildResult buildBlock(
-        std::uint64_t      guestPC,
-        const GuestMemory& memory,
-        std::optional<std::size_t> instructionLimit
-    );
 
     [[nodiscard]]
     TranslationResult translateBlock(const ir::IRBasicBlock& irBlock);

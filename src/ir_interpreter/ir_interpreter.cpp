@@ -6,10 +6,6 @@ namespace interpreter {
 namespace {
 
 enum class HelperErrorCode : std::uint8_t {
-    InvalidIRType,
-    InvalidGuestRegister,
-    GuestRegisterReadFailed,
-    GuestRegisterWriteFailed,
     InvalidMemoryAccessSize
 };
 
@@ -164,7 +160,7 @@ IRExecutionContext::DefineValueResult defineDestination(
 }
 
 [[nodiscard]]
-OperandResult readGuestRegister(
+IRInterpreter::OperandResult readGuestRegister(
     const IRGuestRegister&    reg,
     const IRExecutionContext& context
 ) {
@@ -173,19 +169,15 @@ OperandResult readGuestRegister(
     const auto info = cpu.getRegisterInfo(reg.id);
 
     if (!info.has_value()) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidGuestRegister
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidGuestRegister
+        });
     }
 
     if (info->bitWidth != getTypeBitWidth(reg.type)) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidIRType
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
     }
 
     if (info->readsAsZero) {
@@ -195,18 +187,16 @@ OperandResult readGuestRegister(
     const auto value = cpu.readRegister(reg.id);
 
     if (!value.has_value()) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::GuestRegisterReadFailed
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::GuestRegisterReadFailed
+        });
     }
 
     return truncateToType(*value, reg.type);
 }
 
 [[nodiscard]]
-OperationResult writeGuestRegister(
+IRInterpreter::OperationResult writeGuestRegister(
     const IRGuestRegister& reg,
     std::uint64_t          value,
     IRExecutionContext&    context
@@ -216,19 +206,15 @@ OperationResult writeGuestRegister(
     const auto info = cpu.getRegisterInfo(reg.id);
 
     if (!info.has_value()) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidGuestRegister
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidGuestRegister
+        });
     }
 
     if (info->bitWidth != getTypeBitWidth(reg.type)) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::InvalidIRType
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
     }
 
     if (info->readsAsZero) {
@@ -241,11 +227,9 @@ OperationResult writeGuestRegister(
     );
 
     if (result != CPUState::WriteRegisterResult::OK) {
-        return std::unexpected(
-            HelperError{
-                HelperErrorCode::GuestRegisterWriteFailed
-            }
-        );
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::GuestRegisterWriteFailed
+        });
     }
 
     return {};
@@ -736,6 +720,135 @@ IRInterpreter::executeBranch(
 
     return IRExecutionResult {
         .status = IRExecutionStatus::ControlTransfer
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeReadRegister(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::IRReadRegisterInstruction;
+
+    const auto* read =
+        dynamic_cast<const IRReadRegisterInstruction*>(&instruction);
+
+    if (read == nullptr) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto source      = read->getSourceGuestRegister();
+    const auto destination = read->getDestination();
+
+    if (!destination.has_value()) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const unsigned sourceBits      = getTypeBitWidth(source.type);
+    const unsigned destinationBits = getTypeBitWidth(destination->type);
+
+    if ((sourceBits != 32 && sourceBits != 64) ||
+        sourceBits != destinationBits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto valueResult = readGuestRegister(source, context);
+
+    if (!valueResult) {
+        return std::unexpected(valueResult.error());
+    }
+
+    auto destinationResult = defineDestination(
+        *destination,
+        *valueResult,
+        context
+    );
+
+    if (!destinationResult) {
+        return std::unexpected(
+            toExecutionError(destinationResult.error())
+        );
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
+    };
+}
+
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeWriteRegister(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::IRWriteRegisterInstruction;
+
+    const auto* write =
+        dynamic_cast<const IRWriteRegisterInstruction*>(&instruction);
+
+    if (write == nullptr) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto destination = write->getDestinationGuestRegister();
+    const auto sources     = write->getSources();
+
+    if (sources.size() != 1) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto* source =
+        std::get_if<ir::IRValue>(&sources.front());
+
+    if (source == nullptr) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperand
+        });
+    }
+
+    const unsigned sourceBits      = getTypeBitWidth(source->type);
+    const unsigned destinationBits = getTypeBitWidth(destination.type);
+
+    if ((destinationBits != 32 && destinationBits != 64) ||
+        destinationBits != sourceBits) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto valueResult = resolveOperand(
+        sources.front(),
+        context
+    );
+
+    if (!valueResult) {
+        return std::unexpected(
+            toExecutionError(valueResult.error())
+        );
+    }
+
+    auto writeResult = writeGuestRegister(
+        destination,
+        *valueResult,
+        context
+    );
+
+    if (!writeResult) {
+        return std::unexpected(writeResult.error());
+    }
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::Continue
     };
 }
 

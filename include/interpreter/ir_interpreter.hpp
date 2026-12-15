@@ -132,21 +132,6 @@ private:
         const IRInstruction& instruction,
         IRExecutionContext&  context
     ) const;
-
-    // Guest register handling
-
-    [[nodiscard]]
-    OperandResult readGuestRegister(
-        const IRGuestRegister&    reg,
-        const IRExecutionContext& context
-    ) const;
-
-    [[nodiscard]]
-    OperationResult writeGuestRegister(
-        const IRGuestRegister& reg,
-        std::uint64_t          value,
-        IRExecutionContext&    context
-    ) const;
 };
 
 }

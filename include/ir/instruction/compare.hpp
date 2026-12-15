@@ -10,15 +10,6 @@
 namespace xmyrarm {
 namespace ir {
 
-enum class CompareOp {
-    EQUAL,
-    NOTEQUAL,
-    LESS,
-    LESSEQUAL,
-    GREATER,
-    GREATEREQUAL
-};
-
 class IRCompareInstruction final : public IRInstruction {
 public:
     IRCompareInstruction(

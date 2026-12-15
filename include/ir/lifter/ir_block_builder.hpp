@@ -91,6 +91,10 @@ public:
         IROperand target
     );
 
+    IRValue emitLoadImmediate(IRImmediate value);
+
+    void emitEnvironmentCall(IRImmediate instructionPC, IRImmediate resumePC);
+
     bool isTerminated(void) const noexcept {
         return block_.isTerminated();
     }

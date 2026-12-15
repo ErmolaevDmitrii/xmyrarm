@@ -16,6 +16,15 @@ enum class IRType {
     I64, U64
 };
 
+enum class CompareOp {
+    EQUAL,
+    NOTEQUAL,
+    LESS,
+    LESSEQUAL,
+    GREATER,
+    GREATEREQUAL
+};
+
 struct IRValue {
     std::uint64_t id;
     IRType        type;
@@ -47,6 +56,7 @@ enum class IRKind : uint8_t {
     Jump,
     Load,
     Store,
+    System,
     // TODO other types, only limited essentials are represented
 };
 
@@ -66,7 +76,7 @@ public:
     }
 
     [[nodiscard]]
-    bool isTerminator(void) const noexcept {
+    virtual bool isTerminator(void) const noexcept {
         switch (kind_) {
             case IRKind::Branch:
             case IRKind::Jump:

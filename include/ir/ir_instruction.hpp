@@ -12,5 +12,6 @@
 #include "instruction/jump.hpp"
 #include "instruction/load.hpp"
 #include "instruction/store.hpp"
+#include "instruction/system.hpp"
 
 #endif

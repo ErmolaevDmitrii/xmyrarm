@@ -1,141 +1,464 @@
-#include "main.hpp"
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <cstdint>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <csignal>
+#include <utility>
 
-int allocateJITRegion(void*& retAddr, const size_t& allocationSize) {    
-    retAddr = nullptr;
+#include "elf/elf_parser.hpp"
 
-    void *memory = mmap(
-        // OS can select the most suitable virtual address for allocating and mapping a region 
-        nullptr,  
-        // size of allocation
-        allocationSize, 
-        // we need to execute this jit code, write it to this memory and read for hardware
-        PROT_READ | PROT_WRITE | PROT_EXEC, 
-        // MAP_ANONYMOUS for not relating to any file, 
-        // MAP_PRIVATE to make it accessible to this process only, 
-        // MAP_JIT is specifically for macos to make it specifically for jit code
-        MAP_ANONYMOUS | MAP_PRIVATE | MAP_JIT, 
-        // no file descriptor
-        -1,
-        // no offset for initialising the mapped region
-        0
+#include "riscv/decoder.hpp"
+#include "riscv/ir_lifter.hpp"
+#include "riscv/cpu_state.hpp"
+
+#include "arm64/encoder/encoder.hpp"
+
+#include "arm64/machine_ir/instruction_selector.hpp"
+#include "arm64/machine_ir/machine_ir_pass_manager.hpp"
+
+#include "macos/memory_allocator.hpp"
+
+#include "runtime/guest_memory.hpp"
+#include "runtime/translator.hpp"
+#include "runtime/execution_engine.hpp"
+
+
+using namespace xmyrarm;
+using namespace xmyrarm::riscv;
+using namespace xmyrarm::arm64;
+using namespace xmyrarm::macos;
+using namespace xmyrarm::runtime;
+
+
+namespace {
+
+constexpr std::uint32_t stackTop = 0x80000000;
+constexpr std::size_t   stackSize = 1ULL << 20;
+
+constexpr std::size_t   jitMemorySize = 16ULL << 20;
+
+constexpr std::uint32_t stackBottom =
+    stackTop - stackSize;
+
+
+// ============================================================
+// Guest stack initialization
+// ============================================================
+
+bool
+initializeGuestStack(
+    GuestMemory& memory,
+    CPUState&    cpuState,
+    int          argc,
+    char**       argv
+) {
+    auto stackResult = memory.mapRegion(
+        stackBottom,
+        stackSize,
+
+        MemoryPermissions {
+            .readable   = true,
+            .writable   = true,
+            .executable = false
+        }
     );
 
-    if (memory == MAP_FAILED) {
-        std::perror("mmap");
-        return -1;
+    if (!stackResult) {
+        std::cerr << "Failed to map guest stack\n";
+        return false;
     }
 
-    retAddr = memory;
-    return 0;
-}
 
-int deallocateJITRegion(void* const& addr, const size_t& allocationSize) {
-    int unmapRetStatus = munmap(
-        addr,
-        allocationSize
-    );
+    std::uint32_t sp = stackTop;
 
-    if (unmapRetStatus != 0) {
-        std::perror("munmap");
-        return -1;
-    }
+    std::vector<std::uint32_t> guestArgv(argc);
 
-    return 0;
-}
 
-int main() {
-    std::println("{0} Page size in bytes: {1}", xmyrarmLogStart, pageSize);
-    
-    void *memory = nullptr;
-    size_t memoryAllocSize = pageSize;
+    // Copy argument strings into guest memory.
 
-    int allocStatus = allocateJITRegion(memory, memoryAllocSize);
+    for (int index = argc - 1; index >= 0; --index) {
+        const std::size_t size =
+            std::strlen(argv[index]) + 1;
 
-    if (allocStatus != 0) {
-        std::println(
-            "{0} Allocation failed with code {1}. Exiting...",
-            xmyrarmLogStart,
-            allocStatus 
-        );
-
-        return allocStatus;
-    }
-
-    std::println(
-        "{0} mmap succeded with requested size {2}, returned address {1}", 
-        xmyrarmLogStart, 
-        memory, 
-        memoryAllocSize
-    );
-
-    std::println(
-        "{0} Obtained code size {1} bytes",
-        xmyrarmLogStart,
-        codeSize
-    );
-
-    if (codeSize > memoryAllocSize) {
-        std::println("{0} Obtained code size is bigger than allocated size", xmyrarmLogStart);
-        std::println("{0} Unmapping the mapped region...", xmyrarmLogStart);
-
-        int deallocStatus = deallocateJITRegion(memory, memoryAllocSize);
-
-        if (deallocStatus != 0) {
-            std::println(
-                "{0} Deallocation failed with code {1}. Exiting...",
-                xmyrarmLogStart,
-                deallocStatus 
-            );
-
-            return deallocStatus;
+        if (size > sp - stackBottom) {
+            return false;
         }
 
-        std::println("{0} munmap finished successfully! Exiting...", xmyrarmLogStart);
-        return -1;
-    }
+        sp -= static_cast<std::uint32_t>(size);
 
-    std::println("{0} Copying code to the mapped region...", xmyrarmLogStart);
+        auto buffer = memory.write(sp, size);
 
-    pthread_jit_write_protect_np(0);
-    std::memcpy(memory, jit_code_start, codeSize);
+        if (!buffer) {
+            return false;
+        }
 
-    std::println("{0} Copying finished successfully", xmyrarmLogStart);
-
-    std::println("{0} Locking region and invalidating icache for execution...", xmyrarmLogStart);
-
-    pthread_jit_write_protect_np(1);
-    sys_icache_invalidate(memory, codeSize);
-
-    std::println("{0} Locked region and invalidated icache...", xmyrarmLogStart);
-
-    std::println("{0} Executing the code...", xmyrarmLogStart);
-
-    using JitFunction = std::uint32_t (*)(std::uint32_t, std::uint32_t);
-
-    auto jitFunction = reinterpret_cast<JitFunction>(memory);
-    std::uint32_t result = jitFunction(1, 2);
-
-    std::println(
-        "{0} Executed the code, result={1}", 
-        xmyrarmLogStart, 
-        result
-    );
-
-    std::println("{0} Unmapping the mapped region...", xmyrarmLogStart);
-
-    int deallocStatus = deallocateJITRegion(memory, memoryAllocSize);
-
-    if (deallocStatus != 0) {
-        std::println(
-            "{0} Deallocation failed with code {1}. Exiting...",
-            xmyrarmLogStart,
-            deallocStatus 
+        std::memcpy(
+            buffer->data(),
+            argv[index],
+            size
         );
 
-        return deallocStatus;
+        guestArgv[index] = sp;
     }
 
-    std::println("{0} munmap finished successfully! Exiting...", xmyrarmLogStart);
 
-    return 0;
+    // Construct the initial guest stack:
+    //
+    // argc
+    // argv[0]
+    // argv[1]
+    // ...
+    // nullptr
+    // envp nullptr
+    // AT_NULL
+    // 0
+
+    std::vector<std::uint32_t> stackWords;
+
+    stackWords.reserve(
+        guestArgv.size() + 5
+    );
+
+    stackWords.push_back(
+        static_cast<std::uint32_t>(argc)
+    );
+
+    stackWords.insert(
+        stackWords.end(),
+        guestArgv.begin(),
+        guestArgv.end()
+    );
+
+    stackWords.push_back(0); // argv terminator
+    stackWords.push_back(0); // envp terminator
+    stackWords.push_back(0); // AT_NULL
+    stackWords.push_back(0); // AT_NULL value
+
+
+    const std::size_t frameSize =
+        stackWords.size() * sizeof(std::uint32_t);
+
+    if (frameSize > sp - stackBottom) {
+        return false;
+    }
+
+    sp -= static_cast<std::uint32_t>(frameSize);
+
+
+    // RISC-V ABI requires 16-byte stack alignment.
+
+    sp &= ~std::uint32_t{15};
+
+    if (sp < stackBottom) {
+        return false;
+    }
+
+
+    auto frame = memory.write(
+        sp,
+        frameSize
+    );
+
+    if (!frame) {
+        return false;
+    }
+
+
+    // Store RV32I little-endian stack words.
+
+    for (std::size_t index = 0;
+         index < stackWords.size();
+         ++index) {
+
+        const auto value = stackWords[index];
+
+        for (unsigned byte = 0; byte < 4; ++byte) {
+            (*frame)[index * 4 + byte] =
+                static_cast<std::uint8_t>(
+                    value >> (byte * 8)
+                );
+        }
+    }
+
+
+    // x2 is the guest stack pointer.
+    return cpuState.writeRegister(2, sp) == CPUState::WriteRegisterResult::OK;
+}
+
+
+// ============================================================
+// Execution error reporting
+// ============================================================
+
+void
+printExecutionError(
+    const ExecutionError& error
+) {
+    std::cerr
+        << "Execution failed\n"
+        << "Guest PC: 0x"
+        << std::hex
+        << error.guestPC
+        << std::dec
+        << '\n'
+        << "Execution error code: "
+        << static_cast<unsigned>(error.code)
+        << '\n';
+
+    if (!error.translationError) {
+        return;
+    }
+
+    const auto& translationError =
+        *error.translationError;
+
+    std::cerr
+        << "Translation error code: "
+        << static_cast<unsigned>(
+            translationError.code
+        )
+        << '\n'
+        << "Translation error PC: 0x"
+        << std::hex
+        << translationError.guestPC
+        << std::dec
+        << '\n';
+
+    if (translationError.instructionIndex) {
+        std::cerr
+            << "Instruction index: "
+            << *translationError.instructionIndex
+            << '\n';
+    }
+
+    if (translationError.passError) {
+        const auto& passError =
+            *translationError.passError;
+
+        std::cerr
+            << "Failed pass: "
+            << passError.passName
+            << '\n'
+            << "Pass error code: "
+            << static_cast<unsigned>(passError.code)
+            << '\n';
+    }
+}
+
+}
+
+
+// ============================================================
+// Main
+// ============================================================
+
+int main(int argc, char** argv) {
+
+    // 1. Validate command-line arguments.
+
+    if (argc < 2) {
+        std::cerr
+            << "Usage: "
+            << argv[0]
+            << " <riscv-elf> [arguments...]\n";
+
+        return EXIT_FAILURE;
+    }
+
+
+    // Let failed pipe writes return EPIPE instead of
+    // terminating the host process.
+
+    std::signal(SIGPIPE, SIG_IGN);
+
+
+    // 2. Parse guest ELF.
+
+    elf::ELFParser elfParser;
+
+    auto elfResult = elfParser.parse(argv[1]);
+
+    if (!elfResult) {
+        std::cerr
+            << "ELF parsing failed: "
+            << static_cast<unsigned>(
+                elfResult.error()
+            )
+            << '\n';
+
+        return EXIT_FAILURE;
+    }
+
+    const auto& elfImage = *elfResult;
+
+
+    // 3. Initialize guest memory.
+
+    GuestMemory guestMemory;
+
+    auto memoryResult =
+        guestMemory.initialize();
+
+    if (!memoryResult) {
+        std::cerr
+            << "Guest memory initialization failed\n";
+
+        return EXIT_FAILURE;
+    }
+
+
+    // 4. Map loadable ELF segments.
+
+    for (const auto& segment : elfImage.segments) {
+        if (segment.memorySize == 0) {
+            continue;
+        }
+
+        auto result = guestMemory.mapRegion(
+            segment.virtualAddress,
+            segment.memorySize,
+
+            MemoryPermissions {
+                .readable   = segment.readable,
+                .writable   = segment.writable,
+                .executable = segment.executable
+            },
+
+            segment.data
+        );
+
+        if (!result) {
+            std::cerr
+                << "Failed to map ELF segment at 0x"
+                << std::hex
+                << segment.virtualAddress
+                << std::dec
+                << '\n';
+
+            return EXIT_FAILURE;
+        }
+    }
+
+
+    // 5. Initialize guest CPU state.
+
+    RV32ICPUState cpuState{};
+
+    cpuState.setPC(
+        elfImage.entryPoint
+    );
+
+
+    // Validate the entry point.
+
+    if (!guestMemory.fetch(
+            cpuState.getPC(),
+            4
+        )) {
+        std::cerr
+            << "Invalid ELF entry point\n";
+
+        return EXIT_FAILURE;
+    }
+
+
+    // 6. Initialize the guest stack.
+    //
+    // argv[0] belongs to xmyrarm itself.
+    // argv[1] is the guest executable name.
+
+    if (!initializeGuestStack(
+            guestMemory,
+            cpuState,
+            argc - 1,
+            argv + 1
+        )) {
+
+        std::cerr
+            << "Guest stack initialization failed\n";
+
+        return EXIT_FAILURE;
+    }
+
+
+    // 7. Initialize executable JIT memory.
+    MacOSMemoryAllocator memoryAllocator(jitMemorySize);
+
+    if (memoryAllocator.getCapacity() != jitMemorySize) {
+        std::cerr
+            << "JIT memory allocation failed\n";
+
+        return EXIT_FAILURE;
+    }
+
+
+    // 8. Initialize compiler components.
+
+    RV32IDecoder              decoder;
+    RV32IIRLifter             irLifter;
+    ARM64InstructionSelector  instructionSelector;
+    ARM64Encoder              encoder;
+
+
+    // 9. Obtain the guest register storage offset.
+
+    const auto registersOffset =
+        cpuState.getRegisterOffset(0);
+
+    if (!registersOffset) {
+        std::cerr << "Guest register storage offset unavailable\n";
+        return EXIT_FAILURE;
+    }
+
+
+    // 10. Configure Machine IR passes.
+
+    ARM64MachineIRPassManager passManager{
+        *registersOffset,
+        cpuState.getPCOffset()
+    };
+
+
+    // 11. Initialize translator.
+
+    Translator translator {
+        decoder,
+        irLifter,
+        instructionSelector,
+        passManager,
+        encoder,
+        memoryAllocator
+    };
+
+
+    // 12. Initialize execution engine.
+
+    ExecutionEngine engine {
+        translator,
+        guestMemory
+    };
+
+
+    // 13. Execute guest program.
+
+    auto executionResult =
+        engine.runProgram(cpuState);
+
+    if (!executionResult) {
+        printExecutionError(
+            executionResult.error()
+        );
+
+        return EXIT_FAILURE;
+    }
+
+
+    // 14. Return guest program exit status.
+
+    return static_cast<int>(
+        *executionResult & 0xFFu
+    );
 }

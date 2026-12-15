@@ -10,14 +10,7 @@
 namespace xmyrarm {
 namespace ir {
 
-enum class BranchConditionFunction {
-    EQUAL,
-    NOTEQUAL,
-    LESS,
-    LESSEQUAL,
-    GREATER,
-    GREATEREQUAL
-};
+using BranchConditionFunction = CompareOp;
 
 struct BranchParameters {
     BranchConditionFunction condition;

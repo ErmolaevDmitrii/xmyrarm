@@ -6,8 +6,8 @@ namespace xmyrarm {
 namespace runtime {
 
 Translator::Translator(
-    RV32IMDecoder&             decoder,
-    RV32IMIRLifter&            irLifter,
+    RV32IM_ZbbDecoder&         decoder,
+    RV32IM_ZbbIRLifter&        irLifter,
     ARM64InstructionSelector&  instructionSelector,
     ARM64MachineIRPassManager& passManager,
     ARM64Encoder&              encoder,

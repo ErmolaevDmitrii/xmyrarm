@@ -116,6 +116,26 @@ enum class InstructionOpcode : std::uint8_t {
     DIVU,
     REM,
     REMU,
+
+    // Basic bit manipulation (Zbb extension)
+    ANDN,
+    ORN,
+    XNOR,
+    CLZ,
+    CTZ,
+    CPOP,
+    MIN,
+    MINU,
+    MAX,
+    MAXU,
+    SEXT_B,
+    SEXT_H,
+    ZEXT_H,
+    ROL,
+    ROR,
+    RORI,
+    ORC_B,
+    REV8,
 };
 
 class RV32IMInstruction final : public Instruction {

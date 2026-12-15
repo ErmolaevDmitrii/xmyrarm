@@ -51,6 +51,13 @@ public:
     ) const;
 
 private:
+    // Block execution handler
+
+    [[nodiscard]]
+    ExecutionResult executeBlock(
+        const ir::IRBasicBlock& block,
+        IRExecutionContext& context
+    ) const;
 
     // Instruction dispatcher
 

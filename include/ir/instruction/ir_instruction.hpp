@@ -91,6 +91,11 @@ public:
         return kind_;
     }
 
+    [[nodiscard]]
+    std::uint64_t getGuestPC() const noexcept {
+        return guestPC_;
+    }
+
 protected:
     explicit IRInstruction(IRKind kind) noexcept
         : kind_(kind) {}
@@ -98,7 +103,10 @@ protected:
     IRInstruction& operator=(const IRInstruction&) = default;
 
 private:
+    friend class IRBasicBlock;
+
     IRKind kind_;
+    std::uint64_t guestPC_ = 0;
 };
 
 }

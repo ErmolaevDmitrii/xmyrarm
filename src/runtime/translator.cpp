@@ -149,17 +149,15 @@ Translator::buildBlock(
             );
         }
 
-        irBlock.advanceGuestSize(
-            guestInstructionSize
-        );
-
         pc += guestInstructionSize;
 
-        if (builder.isTerminated()) {
-            break;
-        }
-        if (pc == 0) {
+        if (pc == 0 && !builder.isTerminated()) {
             builder.emitJump(builder.createImmediate(ir::IRType::U32, pc));
+        }
+
+        irBlock.advanceGuestSize(guestInstructionSize);
+
+        if (builder.isTerminated()) {
             break;
         }
     }

@@ -294,6 +294,191 @@ IRInterpreter::OperationResult writeMemory(
 }
 
 IRInterpreter::ExecutionResult
+IRInterpreter::execute(
+    const IRBasicBlock& block,
+    IRExecutionContext& context
+) const {
+    const auto instructions   = block.getInstructions();
+    const auto guestBlockSize = block.getGuestBlockSize();
+
+    if (instructions.empty() || guestBlockSize == 0) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const std::uint64_t guestPC =
+        context.cpuState().getPC();
+
+    if (guestPC != block.getGuestBlockStartPC()   ||
+        guestPC >= GuestMemory::addressSpaceSize  ||
+        guestPC % rv32InstructionSize != 0        ||
+        guestBlockSize % rv32InstructionSize != 0 ||
+        guestBlockSize > GuestMemory::addressSpaceSize - guestPC) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidControlFlow
+        });
+    }
+
+    context.beginBlock();
+
+    return executeBlock(block, context);
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeBlock(
+    const IRBasicBlock& block,
+    IRExecutionContext& context
+) const {
+    const auto blockEndPC   = block.getGuestBlockEndPC();
+    const auto instructions = block.getInstructions();
+
+    for (std::size_t index = 0; index < instructions.size(); ++index) {
+        const auto& instruction = instructions[index];
+
+        if (!instruction) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidInstruction
+            });
+        }
+
+        const auto instructionPC = instruction->getGuestPC();
+        if (instructionPC < block.getGuestBlockStartPC() ||
+            instructionPC >= blockEndPC                  ||
+            instructionPC % rv32InstructionSize != 0) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidControlFlow
+            });
+        }
+
+        context.cpuState().setPC(instructionPC);
+
+        auto result = executeInstruction(
+            *instruction,
+            context
+        );
+
+        if (!result) {
+            return std::unexpected(
+                std::move(result.error())
+            );
+        }
+
+        if (result->status != IRExecutionStatus::Continue) {
+            if (index + 1 < instructions.size()) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidControlFlow
+                });
+            }
+
+            return *result;
+        }
+
+        if (instruction->isTerminator()) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidControlFlow
+            });
+        }
+    }
+
+    context.cpuState().setPC(static_cast<std::uint32_t>(blockEndPC));
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::BlockCompleted
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeInstruction(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using K = ir::IRKind;
+
+    const auto dispatch = [&](const auto* typedInstruction, auto handler) -> ExecutionResult {
+        if (typedInstruction == nullptr) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidInstruction
+            });
+        }
+
+        return (this->*handler)(*typedInstruction, context);
+    };
+
+    switch (instruction.kind()) {
+
+        case K::Arithmetic:
+            return dispatch(
+                dynamic_cast<const ir::IRArithmeticInstruction*>(&instruction),
+                &IRInterpreter::executeArithmetic
+            );
+
+        case K::ReadRegister:
+            return dispatch(
+                dynamic_cast<const ir::IRReadRegisterInstruction*>(&instruction),
+                &IRInterpreter::executeReadRegister
+            );
+        case K::WriteRegister:
+            return dispatch(
+                dynamic_cast<const ir::IRWriteRegisterInstruction*>(&instruction),
+                &IRInterpreter::executeWriteRegister
+            );
+        case K::Logic:
+            return dispatch(
+                dynamic_cast<const ir::IRLogicInstruction*>(&instruction),
+                &IRInterpreter::executeLogic
+            );
+        case K::Shift:
+            return dispatch(
+                dynamic_cast<const ir::IRShiftInstruction*>(&instruction),
+                &IRInterpreter::executeShift
+            );
+        case K::Compare:
+            return dispatch(
+                dynamic_cast<const ir::IRCompareInstruction*>(&instruction),
+                &IRInterpreter::executeCompare
+            );
+        case K::Branch:
+            return dispatch(
+                dynamic_cast<const ir::IRBranchInstruction*>(&instruction),
+                &IRInterpreter::executeBranch
+            );
+        case K::Jump:
+            return dispatch(
+                dynamic_cast<const ir::IRJumpInstruction*>(&instruction),
+                &IRInterpreter::executeJump
+            );
+        case K::Load:
+            return dispatch(
+                dynamic_cast<const ir::IRLoadInstruction*>(&instruction),
+                &IRInterpreter::executeLoad
+            );
+        case K::Store:
+            return dispatch(
+                dynamic_cast<const ir::IRStoreInstruction*>(&instruction),
+                &IRInterpreter::executeStore
+            );
+        case K::System:
+            return dispatch(
+                dynamic_cast<const ir::IRSystemInstruction*>(&instruction),
+                &IRInterpreter::executeSystem
+            );
+        case K::BitManipulation:
+            return dispatch(
+                dynamic_cast<const ir::IRBitManipulationInstruction*>(&instruction),
+                &IRInterpreter::executeBitManipulation
+            );
+        default:
+            return std::unexpected(
+                IRExecutionError{
+                    .code = IRExecutionErrorCode::UnsupportedOperation
+                }
+            );
+    }
+
+}
+
+IRInterpreter::ExecutionResult
 IRInterpreter::executeArithmetic(
     const ir::IRInstruction& instruction,
     IRExecutionContext&      context

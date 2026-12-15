@@ -956,14 +956,34 @@ ARM64InstructionSelector::selectJump(
     const IRInstruction& instruction,
     ARM64MachineIRBlock& block
 ) {
-    const auto sources = instruction.getSources();
-    if (sources.size() != 1) {
+    const auto& jump =
+        static_cast<const ir::IRJumpInstruction&>(instruction);
+
+    const auto sources      = jump.getSources();
+    const auto linkRegister = jump.getLinkRegister();
+
+    if (sources.size() != (linkRegister ? 2u : 1u)) {
         return std::unexpected(InstructionSelectionError::InvalidOperandsLayout);
     }
 
     const auto target = selectBranchTarget(sources.front(), block);
     if (!target) {
         return std::unexpected(target.error());
+    }
+
+    if (linkRegister && linkRegister->id != 0) {
+        const auto* value = std::get_if<ir::IRValue>(&sources[1]);
+        if (!value) {
+            return std::unexpected(InstructionSelectionError::InvalidOperand);
+        }
+
+        const auto result = selectWriteRegister(
+            ir::IRWriteRegisterInstruction{*value, *linkRegister},
+            block
+        );
+        if (!result) {
+            return std::unexpected(result.error());
+        }
     }
 
     const auto opcode = std::holds_alternative<RegisterOperand>(target->target)

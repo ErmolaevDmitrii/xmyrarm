@@ -169,10 +169,12 @@ IRBlockBuilder::emitBranch(
 
 void
 IRBlockBuilder::emitJump(
-    IROperand target
+    IROperand                 target,
+    std::optional<IRJumpLink> link
 ) {
     emit(std::make_unique<IRJumpInstruction>(
-        target
+        target,
+        link
     ));
 
     return;

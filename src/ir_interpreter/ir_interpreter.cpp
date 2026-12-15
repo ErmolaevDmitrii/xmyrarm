@@ -5,6 +5,8 @@ namespace interpreter {
 
 namespace {
 
+constexpr std::uint32_t rv32InstructionSize = 4;
+
 [[nodiscard]]
 IRExecutionError
 toExecutionError(
@@ -693,8 +695,7 @@ IRInterpreter::executeBranch(
         });
     }
 
-    constexpr unsigned guestInstructionAlignment = 4;
-    if (target % guestInstructionAlignment != 0) {
+    if (target % rv32InstructionSize != 0) {
         return std::unexpected(IRExecutionError{
             .code = conditionMet
                 ? IRExecutionErrorCode::InstructionAddressMisaligned
@@ -1528,6 +1529,217 @@ IRInterpreter::executeStore(
     return IRExecutionResult{
         .status = IRExecutionStatus::Continue
     };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeJump(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::IRJumpInstruction;
+
+    const auto& jump =
+        static_cast<const IRJumpInstruction&>(instruction);
+
+    const auto sources      = jump.getSources();
+    const auto linkRegister = jump.getLinkRegister();
+
+    if (sources.size() != (linkRegister ? 2u : 1u) || jump.hasDestination()) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto targetType = std::visit(
+        [](const auto& operand) {
+            return operand.type;
+        },
+        sources.front()
+    );
+
+    const unsigned targetBits = getTypeBitWidth(targetType);
+    if (targetBits != 32 && targetBits != 64) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidOperandType
+        });
+    }
+
+    auto targetResult = resolveAddress(
+        sources.front(),
+        context
+    );
+
+    if (!targetResult) {
+        return std::unexpected(
+            toExecutionError(targetResult.error())
+        );
+    }
+
+    const std::uint64_t target = *targetResult;
+
+    if (target >= GuestMemory::addressSpaceSize) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidControlFlow
+        });
+    }
+
+    if (target % rv32InstructionSize != 0) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InstructionAddressMisaligned
+        });
+    }
+
+    if (linkRegister) {
+        const auto* link = std::get_if<IRValue>(&sources[1]);
+        if (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type)) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidOperandType
+            });
+        }
+
+        const auto returnAddress = context.getValue(*link);
+        if (!returnAddress) {
+            return std::unexpected(toExecutionError(returnAddress.error()));
+        }
+
+        if (*returnAddress >= GuestMemory::addressSpaceSize) {
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidControlFlow
+            });
+        }
+
+        const auto linkResult = writeGuestRegister(
+            *linkRegister,
+            *returnAddress,
+            context
+        );
+
+        if (!linkResult) {
+            return std::unexpected(linkResult.error());
+        }
+    }
+
+    context.cpuState().setPC(target);
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::ControlTransfer
+    };
+}
+
+
+IRInterpreter::ExecutionResult
+IRInterpreter::executeSystem(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext&      context
+) const {
+    using ir::SystemOp;
+    using ir::IRSystemInstruction;
+
+    if (instruction.kind() != ir::IRKind::System) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::InvalidInstruction
+        });
+    }
+
+    const auto& system =
+        static_cast<const IRSystemInstruction&>(instruction);
+
+    const auto sources     = system.getSources();
+    const auto destination = system.getDestination();
+
+    switch (system.getOperation()) {
+        case SystemOp::LOAD_IMMEDIATE: {
+            if (sources.size() != 1 || !destination.has_value()) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidInstruction
+                });
+            }
+
+            const auto* immediate =
+                std::get_if<ir::IRImmediate>(&sources.front());
+
+            if (immediate == nullptr) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidOperand
+                });
+            }
+
+            if (immediate->type != destination->type ||
+                getTypeBitWidth(immediate->type) == 0) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidOperandType
+                });
+            }
+
+            auto destinationResult = defineDestination(
+                *destination,
+                immediate->value,
+                context
+            );
+
+            if (!destinationResult) {
+                return std::unexpected(
+                    toExecutionError(destinationResult.error())
+                );
+            }
+
+            return IRExecutionResult{
+                .status = IRExecutionStatus::Continue
+            };
+        }
+
+        case SystemOp::ENVIRONMENT_CALL: {
+            if (sources.size() != 2 || destination.has_value()) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidInstruction
+                });
+            }
+
+            const auto* instructionPC =
+                std::get_if<ir::IRImmediate>(&sources[0]);
+
+            const auto* resumePC =
+                std::get_if<ir::IRImmediate>(&sources[1]);
+
+            if (instructionPC == nullptr ||
+                resumePC == nullptr) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidOperand
+                });
+            }
+
+            const auto pcBits = getTypeBitWidth(instructionPC->type);
+            if ((pcBits != 32 && pcBits != 64) ||
+                getTypeBitWidth(resumePC->type) != pcBits) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidOperandType
+                });
+            }
+
+            const auto currentPC = instructionPC->value;
+            const auto nextPC = resumePC->value;
+
+            if (currentPC >= GuestMemory::addressSpaceSize ||
+                nextPC >= GuestMemory::addressSpaceSize ||
+                currentPC % rv32InstructionSize != 0 ||
+                nextPC != (currentPC + rv32InstructionSize) % GuestMemory::addressSpaceSize) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::InvalidControlFlow
+                });
+            }
+
+            context.cpuState().setPC(currentPC);
+
+            return IRExecutionResult{
+                .status = IRExecutionStatus::SystemEvent
+            };
+        }
+
+        default:
+            return std::unexpected(IRExecutionError{
+                .code = IRExecutionErrorCode::UnsupportedOperation
+            });
+    }
 }
 
 }

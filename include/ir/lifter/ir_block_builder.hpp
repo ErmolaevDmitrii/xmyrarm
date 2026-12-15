@@ -94,7 +94,8 @@ public:
     );
 
     void emitJump(
-        IROperand target
+        IROperand                 target,
+        std::optional<IRJumpLink> link = std::nullopt
     );
 
     IRValue emitLoadImmediate(IRImmediate value);

@@ -1,8 +1,12 @@
 # xmyrarm
 
-xmyrarm runs 32-bit RISC-V ELF executables on Apple Silicon macOS. It translates guest basic blocks into AArch64 machine code and caches them by guest program counter.
+xmyrarm runs 32-bit RISC-V ELF executables on Apple Silicon macOS. It interprets lifted IR by default. JIT mode translates the same IR into AArch64 machine code. Each executor is bound to one guest address space and caches blocks by guest program counter. Both modes assume immutable guest code.
 
 ## Architecture
+
+`RV32BlockLifter` builds blocks for either mode. Branches, jumps, and `ecall` end a block. If a later instruction cannot be fetched, decoded, or lifted, the valid prefix runs first and the error is reported when execution reaches that instruction.
+
+### Translation pipeline (JIT)
 
 ```mermaid
 flowchart TD
@@ -12,12 +16,15 @@ flowchart TD
         Parser["ELFParser"] --> Image["ELFImage"]
     end
     Image --> Main["main()"]
+    Main --> Engine
     Main -->|loads segments and stack| Memory
     Main -->|sets entry PC and registers| CPU
 
     subgraph Runtime["xmyrarm::runtime"]
         Engine["ExecutionEngine"]
         Memory["GuestMemory"]
+        Frontend["RV32BlockLifter"]
+        JITExecutor["JITBlockExecutor"]
         Cache["TranslationCache"]
         Translator["Translator"]
         Block["TranslationBlock"]
@@ -47,23 +54,82 @@ flowchart TD
         Allocator["MacOSMemoryAllocator"]
     end
 
-    Engine -->|looks up guest PC| Cache
-    Engine -->|cache miss| Translator
-    Translator -->|fetches instructions| Memory
+    Engine --> JITExecutor
+    JITExecutor -->|looks up guest PC| Cache
+    JITExecutor -->|cache miss| Translator
+    Translator --> Frontend
+    Frontend -->|fetches instructions| Memory
     Memory -->|instruction bytes| Decoder
     Lifter --> Builder --> IR --> Selector
     Encoder -->|machine code| Allocator
     Allocator -->|code entry| Block
     Block -->|cached by guest PC| Cache
-    Engine -->|executes| Block
+    JITExecutor -->|executes| Block
     Block <--> CPU
     Block <--> Memory
     Engine -->|ECALL| Syscalls
 ```
 
-`Translator` builds blocks without a fixed instruction count. Branches, jumps, and `ecall` end a block. If a later instruction cannot be fetched, decoded, or lifted, the valid prefix runs first and the error is reported when execution reaches that instruction.
-
 The pass manager runs `ARM64MemoryLoweringPass`, `ARM64BlockExitLoweringPass`, `ARM64RegisterAllocationPass`, and `ARM64VerifyEncodablePass` in that order. The allocator uses `ARM64RegisterLivenessPass` to reuse host registers as virtual registers expire. If too many values are live at once, the translator retries with a shorter block.
+
+### Interpretation pipeline (default)
+
+```mermaid
+flowchart TD
+    ELF["RISC-V ELF"] --> Parser
+
+    subgraph ELFNS["xmyrarm::elf"]
+        Parser["ELFParser"] --> Image["ELFImage"]
+    end
+    Image --> Main["main()"]
+    Main --> Engine
+    Main -->|loads segments and stack| Memory
+    Main -->|sets entry PC and registers| CPU
+
+    subgraph Runtime["xmyrarm::runtime"]
+        Engine["ExecutionEngine"]
+        Memory["GuestMemory"]
+        Frontend["RV32BlockLifter"]
+        Executor["InterpreterBlockExecutor"]
+        Cache["IR block cache"]
+        Syscalls["SyscallHandler"]
+    end
+
+    subgraph RISCV["xmyrarm::riscv"]
+        CPU["RV32IM_ZbbCPUState"]
+        Decoder["RV32IM_ZbbDecoder"] --> Instruction["RV32IM_ZbbInstruction"]
+        Instruction --> Lifter["RV32IM_ZbbIRLifter"]
+    end
+
+    subgraph IRLifterNS["xmyrarm::ir::ir_lifter"]
+        Builder["IRBlockBuilder"]
+    end
+
+    subgraph IRNS["xmyrarm::ir"]
+        IR["IRBasicBlock"]
+    end
+
+    subgraph InterpreterNS["xmyrarm::interpreter"]
+        Interpreter["IRInterpreter"]
+        Context["IRExecutionContext"]
+    end
+
+    Engine --> Executor
+    Executor -->|looks up guest PC| Cache
+    Executor -->|cache miss| Frontend
+    Frontend -->|fetches instructions| Memory
+    Memory -->|instruction bytes| Decoder
+    Lifter --> Builder --> IR
+    IR -->|cached by guest PC| Cache
+    Cache -->|provides IR block| Executor
+    Executor -->|executes IR block| Interpreter
+    Interpreter -->|reads and writes guest state| Context
+    Context <--> CPU
+    Context <--> Memory
+    Engine -->|ECALL| Syscalls
+```
+
+The interpreter executes the cached IR directly. Each block runs with the current guest registers and memory, and its temporary IR values are cleared between executions.
 
 ## Building
 
@@ -78,11 +144,20 @@ cmake --build build --parallel
 
 ## Usage
 
+Interpreter mode is the default. Use `--mode=interpreter` to select it explicitly or `--mode=jit` to select translation.
+
 ```sh
+# Interpreter mode (default)
 ./build/xmyrarm path/to/guest.elf [arguments...]
+
+# Interpreter mode (explicit)
+./build/xmyrarm --mode=interpreter path/to/guest.elf [arguments...]
+
+# Translation mode (JIT)
+./build/xmyrarm --mode=jit path/to/guest.elf [arguments...]
 ```
 
-The guest receives its arguments on the initial stack. The host process returns the low eight bits of the guest exit status.
+Put the mode option before the ELF path. Use `--` before a path that starts with `--`. The guest receives the ELF path and any following arguments on its initial stack. The host process returns the low eight bits of the guest exit status.
 
 ### Example
 
@@ -122,8 +197,8 @@ The expected exit status is `42`.
 | RV32 Zbb | `andn`, `orn`, `xnor`, `clz`, `ctz`, `cpop`, `min`, `minu`, `max`, `maxu`, `sext.b`, `sext.h`, `zext.h`, `rol`, `ror`, `rori`, `orc.b`, `rev8` |
 
 - `auipc`, `fence`, and `ebreak` decode successfully, then fail during lifting.
-- The translator fetches 4-byte instructions at 4-byte-aligned guest PCs. Compressed instructions, RV64 instructions, CSR instructions, `fence.i`, and the floating-point and vector extensions are unsupported.
-- A decode or lift failure stops translation and reports the guest PC. Check the disassembly when an ELF built with `-march=rv32im_zbb` fails. The toolchain can still emit `auipc`.
+- Both modes fetch 4-byte instructions at 4-byte-aligned guest PCs. Compressed instructions, RV64 instructions, CSR instructions, `fence.i`, and the floating-point and vector extensions are unsupported.
+- A decode or lift failure stops execution at the reported guest PC. Check the disassembly when an ELF built with `-march=rv32im_zbb` fails. The toolchain can still emit `auipc`.
 
 ### ELF and syscalls
 
@@ -147,9 +222,11 @@ make -C tests CC=riscv64-elf-gcc AS=riscv64-elf-as \
     CFLAGS='-mabi=ilp32 -std=c99 -ffreestanding'
 
 (
-    for elf in tests/bin/rv32i/test_* tests/bin/rv32im/test_* tests/bin/rv32imf_zbb/test_*; do
-        ./build/xmyrarm "$elf" || exit 1
-        printf 'PASS %s\n' "$elf"
+    for mode in interpreter jit; do
+        for elf in tests/bin/rv32i/test_* tests/bin/rv32im/test_* tests/bin/rv32imf_zbb/test_*; do
+            ./build/xmyrarm --mode="$mode" "$elf" || exit 1
+            printf 'PASS %s %s\n' "$mode" "$elf"
+        done
     done
 )
 ```

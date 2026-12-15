@@ -57,6 +57,12 @@ private:
     ) const;
 
     [[nodiscard]]
+    EncodeResult encodeUnaryRegister(const ARM64Instruction& instruction) const;
+
+    [[nodiscard]]
+    EncodeResult encodeConditionalSelect(const ARM64Instruction& instruction) const;
+
+    [[nodiscard]]
     EncodeResult encodeMemory(
         const ARM64Instruction& instruction
     ) const;

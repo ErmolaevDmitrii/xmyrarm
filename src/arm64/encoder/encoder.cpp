@@ -64,12 +64,20 @@ ARM64Encoder::encode(
         case InstructionOpcode::AND:
         case InstructionOpcode::ORR:
         case InstructionOpcode::EOR:
+        case InstructionOpcode::BIC:
+        case InstructionOpcode::ORN:
+        case InstructionOpcode::EON:
             return encodeLogical(*armInstr);
         // Shift
         case InstructionOpcode::LSL:
         case InstructionOpcode::LSR:
         case InstructionOpcode::ASR:
+        case InstructionOpcode::RORV:
             return encodeShift(*armInstr);
+        case InstructionOpcode::CLZ:
+        case InstructionOpcode::RBIT:
+        case InstructionOpcode::REV:
+            return encodeUnaryRegister(*armInstr);
         // Data movement
         case InstructionOpcode::MOV:
             return encodeMove(*armInstr);
@@ -83,6 +91,8 @@ ARM64Encoder::encode(
             return encodeCompare(*armInstr);
         case InstructionOpcode::CSET:
             return encodeConditionalSet(*armInstr);
+        case InstructionOpcode::CSEL:
+            return encodeConditionalSelect(*armInstr);
         // Load
         case InstructionOpcode::LDR:
         case InstructionOpcode::LDRB:
@@ -298,15 +308,21 @@ ARM64Encoder::encodeLogical(
     }
 
     std::uint8_t ops {};
+    const bool invert = opcode == InstructionOpcode::BIC ||
+                        opcode == InstructionOpcode::ORN ||
+                        opcode == InstructionOpcode::EON;
 
     switch (opcode) {
         case InstructionOpcode::AND:
+        case InstructionOpcode::BIC:
             ops = 0b00;
             break;
         case InstructionOpcode::ORR:
+        case InstructionOpcode::ORN:
             ops = 0b01;
             break;
         case InstructionOpcode::EOR:
+        case InstructionOpcode::EON:
             ops = 0b10;
             break;
         default:
@@ -328,7 +344,7 @@ ARM64Encoder::encodeLogical(
                     .sf    = sf,
                     .ops   = ops,
                     .shift = 0,
-                    .n     = false,
+                    .n     = invert,
                     .rm    = *rmEncoded,
                     .imm6  = 0,
                     .rn    = *rnEncoded,
@@ -351,7 +367,7 @@ ARM64Encoder::encodeLogical(
                     .sf    = sf,
                     .ops   = ops,
                     .shift = static_cast<std::uint8_t>(rm.shiftType),
-                    .n     = false,
+                    .n     = invert,
                     .rm    = *rmEncoded,
                     .imm6  = static_cast<std::uint8_t>(rm.shamt),
                     .rn    = *rnEncoded,
@@ -429,6 +445,9 @@ ARM64Encoder::encodeShift(
                     break;
                 case InstructionOpcode::ASR:
                     shiftOpcode = 0b001010;
+                    break;
+                case InstructionOpcode::RORV:
+                    shiftOpcode = 0b001011;
                     break;
                 default:
                     return fail(EncodeError::UnsupportedOpcode);
@@ -1098,6 +1117,47 @@ ARM64Encoder::encodeConditionalSet(
             .rd   = *rdEncoded
         }.encode()
     );
+}
+
+EncodeResult
+ARM64Encoder::encodeUnaryRegister(const ARM64Instruction& instruction) const {
+    const auto operands = instruction.getOperands();
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+    const auto rdID = getRegisterID(rd);
+    const auto rnID = getRegisterID(std::get<RegisterOperand>(operands[1]));
+    if (!rdID || !rnID) {
+        return fail(EncodeError::InvalidOperands);
+    }
+
+    const bool sf = rd.width == RegisterWidth::X;
+    std::uint8_t opcode;
+    switch (instruction.getOpcode()) {
+        case InstructionOpcode::RBIT: opcode = 0; break;
+        case InstructionOpcode::REV:  opcode = sf ? 3 : 2; break;
+        case InstructionOpcode::CLZ:  opcode = 4; break;
+        default: return fail(EncodeError::UnsupportedOpcode);
+    }
+    return wordToBytes(DataProcessingOneSourceLayout{sf, opcode, *rnID, *rdID}.encode());
+}
+
+EncodeResult
+ARM64Encoder::encodeConditionalSelect(const ARM64Instruction& instruction) const {
+    const auto operands = instruction.getOperands();
+    const auto& rd = std::get<RegisterOperand>(operands[0]);
+    const auto rdID = getRegisterID(rd);
+    const auto rnID = getRegisterID(std::get<RegisterOperand>(operands[1]));
+    const auto rmID = getRegisterID(std::get<RegisterOperand>(operands[2]));
+    if (!rdID || !rnID || !rmID) {
+        return fail(EncodeError::InvalidOperands);
+    }
+
+    return wordToBytes(ConditionalSelectLayout{
+        .sf = rd.width == RegisterWidth::X,
+        .rm = *rmID,
+        .cond = static_cast<std::uint8_t>(std::get<ConditionOperand>(operands[3]).code),
+        .rn = *rnID,
+        .rd = *rdID
+    }.encode());
 }
 
 EncodeResult

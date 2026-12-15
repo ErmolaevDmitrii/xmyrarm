@@ -237,11 +237,19 @@ ARM64Instruction::validateOperands(void) const noexcept {
         case O::AND:
         case O::ORR:
         case O::EOR:
+        case O::BIC:
+        case O::ORN:
+        case O::EON:
             return validateLogical();
         case O::LSL:
         case O::LSR:
         case O::ASR:
+        case O::RORV:
             return validateShift();
+        case O::CLZ:
+        case O::RBIT:
+        case O::REV:
+            return validateUnaryRegister();
         case O::MOV:
             return validateMove();
         case O::MOVZ:
@@ -253,6 +261,8 @@ ARM64Instruction::validateOperands(void) const noexcept {
             return validateCompare();
         case O::CSET:
             return validateConditionalSet();
+        case O::CSEL:
+            return validateConditionalSelect();
         case O::LDR:
         case O::LDRB:
         case O::LDRH:
@@ -630,6 +640,24 @@ ARM64Instruction::validateShift(void) const noexcept {
         default:
             return fail(ValidationError::InvalidOperandLayout);
     }
+}
+
+ValidationResult
+ARM64Instruction::validateUnaryRegister() const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+    const auto& rn = std::get<RegisterOperand>(operands_[1]);
+    return validateRegisterPair(rd, rn);
+}
+
+ValidationResult
+ARM64Instruction::validateConditionalSelect() const noexcept {
+    const auto& rd = std::get<RegisterOperand>(operands_[0]);
+    const auto& rn = std::get<RegisterOperand>(operands_[1]);
+    const auto& rm = std::get<RegisterOperand>(operands_[2]);
+    if (const auto result = validateRegisterPair(rd, rn); !result) {
+        return result;
+    }
+    return validateRegisterPair(rn, rm);
 }
 
 ValidationResult

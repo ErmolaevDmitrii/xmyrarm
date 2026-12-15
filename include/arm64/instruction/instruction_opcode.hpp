@@ -60,7 +60,16 @@ enum class InstructionOpcode : std::uint8_t {
 
     // Miscellaneous
     NOP,
-    DMB
+    DMB,
+
+    BIC,
+    ORN,
+    EON,
+    CLZ,
+    RBIT,
+    REV,
+    RORV,
+    CSEL
 };
 
 }

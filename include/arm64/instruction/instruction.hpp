@@ -131,6 +131,8 @@ private:
     ValidationResult validateCompare(void) const noexcept;
     [[nodiscard]]
     ValidationResult validateConditionalSet(void) const noexcept;
+    ValidationResult validateUnaryRegister() const noexcept;
+    ValidationResult validateConditionalSelect() const noexcept;
     [[nodiscard]]
     ValidationResult validateMemory(void) const noexcept;
     [[nodiscard]]

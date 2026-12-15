@@ -293,11 +293,9 @@ IRInterpreter::OperationResult writeMemory(
 
 }
 
-IRInterpreter::ExecutionResult
-IRInterpreter::execute(
-    const IRBasicBlock& block,
-    IRExecutionContext& context
-) const {
+namespace {
+
+IRInterpreter::OperationResult validateBlock(const IRBasicBlock& block, std::uint64_t guestPC) {
     const auto guestBlockSize = block.getGuestBlockSize();
 
     if (guestBlockSize == 0) {
@@ -305,9 +303,6 @@ IRInterpreter::execute(
             .code = IRExecutionErrorCode::InvalidInstruction
         });
     }
-
-    const std::uint64_t guestPC =
-        context.cpuState().getPC();
 
     if (guestPC != block.getGuestBlockStartPC()   ||
         guestPC >= GuestMemory::addressSpaceSize  ||
@@ -319,8 +314,108 @@ IRInterpreter::execute(
         });
     }
 
-    context.beginBlock();
+    return {};
+}
 
+bool validInstructionPC(
+    const IRBasicBlock& block,
+    std::uint64_t       pc,
+    std::uint64_t       endPC
+) {
+    return pc >= block.getGuestBlockStartPC() && pc < endPC &&
+           pc % rv32InstructionSize == 0;
+}
+
+constexpr
+IRExecutionResult
+continueExecution {
+    .status = IRExecutionStatus::Continue
+};
+
+template<typename Op>
+IRInterpreter::ExecutionResult validateOperation(Op op, Op first, Op last) {
+    if (op < first || op > last) {
+        return std::unexpected(IRExecutionError{
+            .code = IRExecutionErrorCode::UnsupportedOperation
+        });
+    }
+    return continueExecution;
+}
+
+}
+
+PreparedIRBlock
+IRInterpreter::prepare(IRBasicBlock block) const {
+    PreparedIRBlock prepared(std::move(block));
+    const auto& irBlock = prepared.block_;
+    if (!validateBlock(irBlock, irBlock.getGuestBlockStartPC())) {
+        return prepared;
+    }
+
+    const auto instructions = irBlock.getInstructions();
+    const auto endPC = irBlock.getGuestBlockEndPC();
+    std::vector<PreparedIRBlock::Entry> entries;
+    entries.reserve(instructions.size());
+    for (std::size_t index = 0; index < instructions.size(); ++index) {
+        const auto& instruction = instructions[index];
+        if (!instruction || !validInstructionPC(irBlock, instruction->getGuestPC(), endPC)) {
+            return prepared;
+        }
+
+        const auto handlers = getHandlers(*instruction);
+        if (!handlers || (instruction->isTerminator() && index + 1 != instructions.size()) ||
+            !(this->*handlers->validate)(*instruction, nullptr)) {
+            return prepared;
+        }
+        entries.push_back({instruction.get(), handlers->prepared, instruction->getGuestPC()});
+    }
+    prepared.entries_.emplace(std::move(entries));
+    return prepared;
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::execute(
+    const PreparedIRBlock& block,
+    IRExecutionContext&    context
+) const {
+    if (!block.entries_) {
+        return execute(block.block_, context);
+    }
+    if (context.cpuState().getPC() != block.block_.getGuestBlockStartPC()) {
+        return std::unexpected(
+            IRExecutionError{
+                .code = IRExecutionErrorCode::InvalidControlFlow
+            }
+        );
+    }
+
+    context.beginBlock(block.entries_->size());
+    for (const auto& entry : *block.entries_) {
+        context.cpuState().setPC(entry.guestPC);
+        auto result = (this->*entry.handler)(*entry.instruction, &context);
+        if (!result || result->status != IRExecutionStatus::Continue) {
+            return result;
+        }
+    }
+
+    context.cpuState().setPC(
+        static_cast<std::uint32_t>(
+            block.block_.getGuestBlockEndPC()
+        )
+    );
+
+    return IRExecutionResult{
+        .status = IRExecutionStatus::BlockCompleted
+    };
+}
+
+IRInterpreter::ExecutionResult
+IRInterpreter::execute(const IRBasicBlock& block, IRExecutionContext& context) const {
+    if (auto result = validateBlock(block, context.cpuState().getPC()); !result) {
+        return std::unexpected(result.error());
+    }
+
+    context.beginBlock(block.getInstructionsCount());
     return executeBlock(block, context);
 }
 
@@ -342,9 +437,7 @@ IRInterpreter::executeBlock(
         }
 
         const auto instructionPC = instruction->getGuestPC();
-        if (instructionPC < block.getGuestBlockStartPC() ||
-            instructionPC >= blockEndPC                  ||
-            instructionPC % rv32InstructionSize != 0) {
+        if (!validInstructionPC(block, instructionPC, blockEndPC)) {
             return std::unexpected(IRExecutionError{
                 .code = IRExecutionErrorCode::InvalidControlFlow
             });
@@ -352,11 +445,16 @@ IRInterpreter::executeBlock(
 
         context.cpuState().setPC(instructionPC);
 
-        auto result = executeInstruction(
-            *instruction,
-            context
-        );
+        const auto handlers = getHandlers(*instruction);
+        if (!handlers) {
+            return std::unexpected(
+                IRExecutionError{
+                    .code = handlers.error()
+                }
+            );
+        }
 
+        auto result = (this->*handlers->checked)(*instruction, &context);
         if (!result) {
             return std::unexpected(
                 std::move(result.error())
@@ -365,122 +463,133 @@ IRInterpreter::executeBlock(
 
         if (result->status != IRExecutionStatus::Continue) {
             if (index + 1 < instructions.size()) {
-                return std::unexpected(IRExecutionError{
-                    .code = IRExecutionErrorCode::InvalidControlFlow
-                });
+                return std::unexpected(
+                    IRExecutionError{
+                        .code =
+                        IRExecutionErrorCode::InvalidControlFlow
+                    }
+                );
             }
 
             return *result;
         }
 
         if (instruction->isTerminator()) {
-            return std::unexpected(IRExecutionError{
-                .code = IRExecutionErrorCode::InvalidControlFlow
-            });
+            return std::unexpected(
+                IRExecutionError{
+                    .code =
+                    IRExecutionErrorCode::InvalidControlFlow
+                }
+            );
         }
     }
 
-    context.cpuState().setPC(static_cast<std::uint32_t>(blockEndPC));
+    context.cpuState().setPC(
+        static_cast<std::uint32_t>(blockEndPC)
+    );
 
     return IRExecutionResult{
         .status = IRExecutionStatus::BlockCompleted
     };
 }
 
-IRInterpreter::ExecutionResult
-IRInterpreter::executeInstruction(
-    const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
-) const {
+std::expected<
+    IRInterpreter::InstructionHandlers,
+    IRExecutionErrorCode
+>
+IRInterpreter::getHandlers(const IRInstruction& instruction) {
     using K = ir::IRKind;
-
-    const auto dispatch = [&](const auto* typedInstruction, auto handler) -> ExecutionResult {
-        if (typedInstruction == nullptr) {
-            return std::unexpected(IRExecutionError{
-                .code = IRExecutionErrorCode::InvalidInstruction
-            });
+    using M = ExecutionMode;
+    const auto checkedType = [](const IRInstruction* typed, InstructionHandlers handlers)
+        -> std::expected<InstructionHandlers, IRExecutionErrorCode> {
+        if (typed != nullptr) {
+            return handlers;
         }
-
-        return (this->*handler)(*typedInstruction, context);
+        return std::unexpected(IRExecutionErrorCode::InvalidInstruction);
     };
 
     switch (instruction.kind()) {
-
         case K::Arithmetic:
-            return dispatch(
-                dynamic_cast<const ir::IRArithmeticInstruction*>(&instruction),
-                &IRInterpreter::executeArithmetic
-            );
-
+            return checkedType(dynamic_cast<const ir::IRArithmeticInstruction*>(&instruction), {
+                &IRInterpreter::executeArithmetic<M::Checked>,
+                &IRInterpreter::executeArithmetic<M::Validate>,
+                &IRInterpreter::executeArithmetic<M::Prepared>
+            });
         case K::ReadRegister:
-            return dispatch(
-                dynamic_cast<const ir::IRReadRegisterInstruction*>(&instruction),
-                &IRInterpreter::executeReadRegister
-            );
+            return checkedType(dynamic_cast<const ir::IRReadRegisterInstruction*>(&instruction), {
+                &IRInterpreter::executeReadRegister<M::Checked>,
+                &IRInterpreter::executeReadRegister<M::Validate>,
+                &IRInterpreter::executeReadRegister<M::Prepared>
+            });
         case K::WriteRegister:
-            return dispatch(
-                dynamic_cast<const ir::IRWriteRegisterInstruction*>(&instruction),
-                &IRInterpreter::executeWriteRegister
-            );
+            return checkedType(dynamic_cast<const ir::IRWriteRegisterInstruction*>(&instruction), {
+                &IRInterpreter::executeWriteRegister<M::Checked>,
+                &IRInterpreter::executeWriteRegister<M::Validate>,
+                &IRInterpreter::executeWriteRegister<M::Prepared>
+            });
         case K::Logic:
-            return dispatch(
-                dynamic_cast<const ir::IRLogicInstruction*>(&instruction),
-                &IRInterpreter::executeLogic
-            );
+            return checkedType(dynamic_cast<const ir::IRLogicInstruction*>(&instruction), {
+                &IRInterpreter::executeLogic<M::Checked>,
+                &IRInterpreter::executeLogic<M::Validate>,
+                &IRInterpreter::executeLogic<M::Prepared>
+            });
         case K::Shift:
-            return dispatch(
-                dynamic_cast<const ir::IRShiftInstruction*>(&instruction),
-                &IRInterpreter::executeShift
-            );
+            return checkedType(dynamic_cast<const ir::IRShiftInstruction*>(&instruction), {
+                &IRInterpreter::executeShift<M::Checked>,
+                &IRInterpreter::executeShift<M::Validate>,
+                &IRInterpreter::executeShift<M::Prepared>
+            });
         case K::Compare:
-            return dispatch(
-                dynamic_cast<const ir::IRCompareInstruction*>(&instruction),
-                &IRInterpreter::executeCompare
-            );
+            return checkedType(dynamic_cast<const ir::IRCompareInstruction*>(&instruction), {
+                &IRInterpreter::executeCompare<M::Checked>,
+                &IRInterpreter::executeCompare<M::Validate>,
+                &IRInterpreter::executeCompare<M::Prepared>
+            });
         case K::Branch:
-            return dispatch(
-                dynamic_cast<const ir::IRBranchInstruction*>(&instruction),
-                &IRInterpreter::executeBranch
-            );
+            return checkedType(dynamic_cast<const ir::IRBranchInstruction*>(&instruction), {
+                &IRInterpreter::executeBranch<M::Checked>,
+                &IRInterpreter::executeBranch<M::Validate>,
+                &IRInterpreter::executeBranch<M::Prepared>
+            });
         case K::Jump:
-            return dispatch(
-                dynamic_cast<const ir::IRJumpInstruction*>(&instruction),
-                &IRInterpreter::executeJump
-            );
+            return checkedType(dynamic_cast<const ir::IRJumpInstruction*>(&instruction), {
+                &IRInterpreter::executeJump<M::Checked>,
+                &IRInterpreter::executeJump<M::Validate>,
+                &IRInterpreter::executeJump<M::Prepared>
+            });
         case K::Load:
-            return dispatch(
-                dynamic_cast<const ir::IRLoadInstruction*>(&instruction),
-                &IRInterpreter::executeLoad
-            );
+            return checkedType(dynamic_cast<const ir::IRLoadInstruction*>(&instruction), {
+                &IRInterpreter::executeLoad<M::Checked>,
+                &IRInterpreter::executeLoad<M::Validate>,
+                &IRInterpreter::executeLoad<M::Prepared>
+            });
         case K::Store:
-            return dispatch(
-                dynamic_cast<const ir::IRStoreInstruction*>(&instruction),
-                &IRInterpreter::executeStore
-            );
+            return checkedType(dynamic_cast<const ir::IRStoreInstruction*>(&instruction), {
+                &IRInterpreter::executeStore<M::Checked>,
+                &IRInterpreter::executeStore<M::Validate>,
+                &IRInterpreter::executeStore<M::Prepared>
+            });
         case K::System:
-            return dispatch(
-                dynamic_cast<const ir::IRSystemInstruction*>(&instruction),
-                &IRInterpreter::executeSystem
-            );
+            return checkedType(dynamic_cast<const ir::IRSystemInstruction*>(&instruction), {
+                &IRInterpreter::executeSystem<M::Checked>,
+                &IRInterpreter::executeSystem<M::Validate>,
+                &IRInterpreter::executeSystem<M::Prepared>
+            });
         case K::BitManipulation:
-            return dispatch(
-                dynamic_cast<const ir::IRBitManipulationInstruction*>(&instruction),
-                &IRInterpreter::executeBitManipulation
-            );
-        default:
-            return std::unexpected(
-                IRExecutionError{
-                    .code = IRExecutionErrorCode::UnsupportedOperation
-                }
-            );
+            return checkedType(dynamic_cast<const ir::IRBitManipulationInstruction*>(&instruction), {
+                &IRInterpreter::executeBitManipulation<M::Checked>,
+                &IRInterpreter::executeBitManipulation<M::Validate>,
+                &IRInterpreter::executeBitManipulation<M::Prepared>
+            });
     }
-
+    return std::unexpected(IRExecutionErrorCode::UnsupportedOperation);
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeArithmetic(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::ArithmeticOp;
     using ir::IRArithmeticInstruction;
@@ -491,7 +600,7 @@ IRInterpreter::executeArithmetic(
     const auto sources     = arithmetic.getSources();
     const auto destination = arithmetic.getDestination();
 
-    if (sources.size() != 2 || !destination.has_value()) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || !destination.has_value())) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -499,7 +608,7 @@ IRInterpreter::executeArithmetic(
 
     const unsigned bits = getTypeBitWidth(destination->type);
 
-    if (bits == 0) {
+    if (Mode != ExecutionMode::Prepared && (bits == 0)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
@@ -514,13 +623,22 @@ IRInterpreter::executeArithmetic(
         );
     };
 
-    if (getOperandWidth(sources[0]) != bits ||
-        getOperandWidth(sources[1]) != bits) {
+    if (Mode != ExecutionMode::Prepared && (getOperandWidth(sources[0]) != bits ||
+         getOperandWidth(sources[1]) != bits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(
+            arithmetic.getOperation(),
+            ArithmeticOp::ADD,
+            ArithmeticOp::UMAX
+        );
+    }
+
+    auto& context = *executionContext;
     auto lhsResult = resolveOperand(sources[0], context);
 
     if (!lhsResult) {
@@ -731,10 +849,11 @@ IRInterpreter::executeArithmetic(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeBranch(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::CompareOp;
     using ir::IRBranchInstruction;
@@ -745,7 +864,7 @@ IRInterpreter::executeBranch(
     const auto sources = branch.getSources();
     const auto& params = branch.getParameters();
 
-    if (sources.size() != 4) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 4)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -766,7 +885,7 @@ IRInterpreter::executeBranch(
     const unsigned lhsBits = getTypeBitWidth(lhsType);
     const unsigned rhsBits = getTypeBitWidth(rhsType);
 
-    if (lhsBits == 0 || lhsBits != rhsBits) {
+    if (Mode != ExecutionMode::Prepared && (lhsBits == 0 || lhsBits != rhsBits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
@@ -774,9 +893,9 @@ IRInterpreter::executeBranch(
 
     const auto condition = params.condition;
 
-    if (lhsType != rhsType &&
-        condition != CompareOp::EQUAL &&
-        condition != CompareOp::NOTEQUAL) {
+    if (Mode != ExecutionMode::Prepared && (lhsType != rhsType &&
+         condition != CompareOp::EQUAL &&
+         condition != CompareOp::NOTEQUAL)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
@@ -788,14 +907,19 @@ IRInterpreter::executeBranch(
     const unsigned notTakenTargetBits =
         getTypeBitWidth(getOperandType(params.notTakenTarget));
 
-    if ((takenTargetBits    != 32 && takenTargetBits    != 64) ||
-        (notTakenTargetBits != 32 && notTakenTargetBits != 64) ||
-        takenTargetBits != notTakenTargetBits) {
+    if (Mode != ExecutionMode::Prepared && ((takenTargetBits    != 32 && takenTargetBits    != 64) ||
+         (notTakenTargetBits != 32 && notTakenTargetBits != 64) ||
+         takenTargetBits != notTakenTargetBits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(condition, CompareOp::EQUAL, CompareOp::GREATEREQUAL);
+    }
+
+    auto& context = *executionContext;
     auto lhsResult = resolveOperand(sources[0], context);
 
     if (!lhsResult) {
@@ -894,26 +1018,20 @@ IRInterpreter::executeBranch(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeReadRegister(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::IRReadRegisterInstruction;
 
-    const auto* read =
-        dynamic_cast<const IRReadRegisterInstruction*>(&instruction);
+    const auto& read = static_cast<const IRReadRegisterInstruction&>(instruction);
 
-    if (read == nullptr) {
-        return std::unexpected(IRExecutionError{
-            .code = IRExecutionErrorCode::InvalidInstruction
-        });
-    }
+    const auto source      = read.getSourceGuestRegister();
+    const auto destination = read.getDestination();
 
-    const auto source      = read->getSourceGuestRegister();
-    const auto destination = read->getDestination();
-
-    if (!destination.has_value()) {
+    if (Mode != ExecutionMode::Prepared && (!destination.has_value())) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -922,13 +1040,18 @@ IRInterpreter::executeReadRegister(
     const unsigned sourceBits      = getTypeBitWidth(source.type);
     const unsigned destinationBits = getTypeBitWidth(destination->type);
 
-    if ((sourceBits != 32 && sourceBits != 64) ||
-        sourceBits != destinationBits) {
+    if (Mode != ExecutionMode::Prepared && ((sourceBits != 32 && sourceBits != 64) ||
+         sourceBits != destinationBits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
     auto valueResult = readGuestRegister(source, context);
 
     if (!valueResult) {
@@ -953,26 +1076,20 @@ IRInterpreter::executeReadRegister(
 }
 
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeWriteRegister(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::IRWriteRegisterInstruction;
 
-    const auto* write =
-        dynamic_cast<const IRWriteRegisterInstruction*>(&instruction);
+    const auto& write = static_cast<const IRWriteRegisterInstruction&>(instruction);
 
-    if (write == nullptr) {
-        return std::unexpected(IRExecutionError{
-            .code = IRExecutionErrorCode::InvalidInstruction
-        });
-    }
+    const auto destination = write.getDestinationGuestRegister();
+    const auto sources     = write.getSources();
 
-    const auto destination = write->getDestinationGuestRegister();
-    const auto sources     = write->getSources();
-
-    if (sources.size() != 1) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 1)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -981,7 +1098,7 @@ IRInterpreter::executeWriteRegister(
     const auto* source =
         std::get_if<ir::IRValue>(&sources.front());
 
-    if (source == nullptr) {
+    if (Mode != ExecutionMode::Prepared && (source == nullptr)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperand
         });
@@ -990,13 +1107,18 @@ IRInterpreter::executeWriteRegister(
     const unsigned sourceBits      = getTypeBitWidth(source->type);
     const unsigned destinationBits = getTypeBitWidth(destination.type);
 
-    if ((destinationBits != 32 && destinationBits != 64) ||
-        destinationBits != sourceBits) {
+    if (Mode != ExecutionMode::Prepared && ((destinationBits != 32 && destinationBits != 64) ||
+         destinationBits != sourceBits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
     auto valueResult = resolveOperand(
         sources.front(),
         context
@@ -1023,10 +1145,11 @@ IRInterpreter::executeWriteRegister(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeLogic(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::LogicOp;
     using ir::IRLogicInstruction;
@@ -1037,7 +1160,7 @@ IRInterpreter::executeLogic(
     const auto sources     = logical.getSources();
     const auto destination = logical.getDestination();
 
-    if (sources.size() != 2 || !destination) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || !destination)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1045,20 +1168,21 @@ IRInterpreter::executeLogic(
 
     const unsigned bits = getTypeBitWidth(destination->type);
 
-    if (bits == 0 ||
-        getTypeBitWidth(std::visit(
-            [](const auto& value) { return value.type; },
-            sources[0]
-        )) != bits ||
-        getTypeBitWidth(std::visit(
-            [](const auto& value) { return value.type; },
-            sources[1]
-        )) != bits) {
+    const auto operandBits = [](const IROperand& operand) {
+        return std::visit([](const auto& value) { return getTypeBitWidth(value.type); }, operand);
+    };
+    if (Mode != ExecutionMode::Prepared &&
+        (bits == 0 || operandBits(sources[0]) != bits || operandBits(sources[1]) != bits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(logical.getOperation(), LogicOp::AND, LogicOp::XNOR);
+    }
+
+    auto& context = *executionContext;
     const auto lhsResult = resolveOperand(sources[0], context);
     if (!lhsResult) {
         return std::unexpected(toExecutionError(lhsResult.error()));
@@ -1116,10 +1240,11 @@ IRInterpreter::executeLogic(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeShift(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::ShiftDirection;
     using ir::ShiftType;
@@ -1132,7 +1257,7 @@ IRInterpreter::executeShift(
     const auto sources     = shift.getSources();
     const auto destination = shift.getDestination();
 
-    if (sources.size() != 2 || !destination) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || !destination)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1146,20 +1271,25 @@ IRInterpreter::executeShift(
     };
     const unsigned bits = getTypeBitWidth(destination->type);
 
-    if (bits == 0 || operandBitWidth(sources[0]) != bits ||
-        operandBitWidth(sources[1]) == 0) {
+    if (Mode != ExecutionMode::Prepared && (bits == 0 || operandBitWidth(sources[0]) != bits ||
+         operandBitWidth(sources[1]) == 0)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
     const bool shiftLeft = params.direction == ShiftDirection::LEFT;
-    if (!shiftLeft && params.direction != ShiftDirection::RIGHT) {
+    if (Mode != ExecutionMode::Prepared && (!shiftLeft && params.direction != ShiftDirection::RIGHT)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::UnsupportedOperation
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(params.type, ShiftType::LOGICAL, ShiftType::ROTATE);
+    }
+
+    auto& context = *executionContext;
     const auto lhsResult = resolveOperand(sources[0], context);
     if (!lhsResult) {
         return std::unexpected(toExecutionError(lhsResult.error()));
@@ -1243,10 +1373,11 @@ IRInterpreter::executeShift(
 }
 
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeCompare(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::CompareOp;
     using ir::IRCompareInstruction;
@@ -1257,7 +1388,7 @@ IRInterpreter::executeCompare(
     const auto sources     = compare.getSources();
     const auto destination = compare.getDestination();
 
-    if (sources.size() != 2 || !destination) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || !destination)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1282,15 +1413,20 @@ IRInterpreter::executeCompare(
         compare.getOperation() == CompareOp::EQUAL ||
         compare.getOperation() == CompareOp::NOTEQUAL;
 
-    if ((bits != 32 && bits != 64) ||
-        getTypeBitWidth(rhsType) != bits ||
-        destinationBits == 0 ||
-        (!equalityComparison && lhsType != rhsType)) {
+    if (Mode != ExecutionMode::Prepared && ((bits != 32 && bits != 64) ||
+         getTypeBitWidth(rhsType) != bits ||
+         destinationBits == 0 ||
+         (!equalityComparison && lhsType != rhsType))) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(compare.getOperation(), CompareOp::EQUAL, CompareOp::GREATEREQUAL);
+    }
+
+    auto& context = *executionContext;
     const auto lhsResult = resolveOperand(sources[0], context);
     if (!lhsResult) {
         return std::unexpected(toExecutionError(lhsResult.error()));
@@ -1368,10 +1504,11 @@ IRInterpreter::executeCompare(
 }
 
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeBitManipulation(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::BitManipulationOp;
     using ir::IRBitManipulationInstruction;
@@ -1382,7 +1519,7 @@ IRInterpreter::executeBitManipulation(
     const auto sources     = bitManipulation.getSources();
     const auto destination = bitManipulation.getDestination();
 
-    if (sources.size() != 1 || !destination) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 1 || !destination)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1390,16 +1527,22 @@ IRInterpreter::executeBitManipulation(
 
     const unsigned bits = getTypeBitWidth(destination->type);
 
-    if ((bits != 32 && bits != 64) ||
-        getTypeBitWidth(std::visit(
-            [](const auto& value) { return value.type; },
-            sources.front()
-        )) != bits) {
+    if (Mode != ExecutionMode::Prepared &&
+        ((bits != 32 && bits != 64) ||
+         std::visit([](const auto& value) { return getTypeBitWidth(value.type); },
+                    sources.front()) != bits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return validateOperation(bitManipulation.getOperation(),
+                                 BitManipulationOp::COUNT_LEADING_ZEROS,
+                                 BitManipulationOp::REVERSE_BYTES);
+    }
+
+    auto& context = *executionContext;
     const auto sourceResult = resolveOperand(
         sources.front(),
         context
@@ -1496,10 +1639,11 @@ IRInterpreter::executeBitManipulation(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeLoad(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::LoadExtension;
     using ir::IRLoadInstruction;
@@ -1511,7 +1655,7 @@ IRInterpreter::executeLoad(
     const auto sources     = load.getSources();
     const auto destination = load.getDestination();
 
-    if (sources.size() != 1 || !destination.has_value()) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 1 || !destination.has_value())) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1531,30 +1675,35 @@ IRInterpreter::executeLoad(
     );
     const unsigned addressBits = getTypeBitWidth(addressType);
 
-    if (accessBits == 0 ||
-        accessBits % 8 != 0 ||
-        destinationBits < accessBits ||
-        (addressBits != 32 && addressBits != 64)) {
+    if (Mode != ExecutionMode::Prepared && (accessBits == 0 ||
+         accessBits % 8 != 0 ||
+         destinationBits < accessBits ||
+         (addressBits != 32 && addressBits != 64))) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
-    if (params.extension != LoadExtension::NONE &&
-        params.extension != LoadExtension::ZERO &&
-        params.extension != LoadExtension::SIGN) {
+    if (Mode != ExecutionMode::Prepared && (params.extension != LoadExtension::NONE &&
+         params.extension != LoadExtension::ZERO &&
+         params.extension != LoadExtension::SIGN)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::UnsupportedOperation
         });
     }
 
-    if (params.extension == LoadExtension::NONE &&
-        destinationBits != accessBits) {
+    if (Mode != ExecutionMode::Prepared && (params.extension == LoadExtension::NONE &&
+         destinationBits != accessBits)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
     auto addressResult = resolveAddress(
         sources.front(),
         context
@@ -1599,10 +1748,11 @@ IRInterpreter::executeLoad(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeStore(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::StoreExtension;
     using ir::IRStoreInstruction;
@@ -1613,7 +1763,7 @@ IRInterpreter::executeStore(
     const auto& params  = store.getParameters();
     const auto sources  = store.getSources();
 
-    if (sources.size() != 2 || store.hasDestination()) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || store.hasDestination())) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1637,15 +1787,23 @@ IRInterpreter::executeStore(
     const unsigned accessBits = getTypeBitWidth(params.accessType);
     const unsigned addressBits = getTypeBitWidth(addressType);
 
-    if (accessBits == 0 ||
-        accessBits % 8 != 0 ||
-        valueBits == 0 ||
-        (addressBits != 32 && addressBits != 64)) {
+    if (Mode != ExecutionMode::Prepared && (accessBits == 0 ||
+         accessBits % 8 != 0 ||
+         valueBits == 0 ||
+         (addressBits != 32 && addressBits != 64))) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        if (params.extension == StoreExtension::NONE && valueBits < accessBits) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidOperandType});
+        }
+        return validateOperation(params.extension, StoreExtension::NONE, StoreExtension::SIGN);
+    }
+
+    auto& context = *executionContext;
     auto valueResult = resolveOperand(
         sources[0],
         context
@@ -1662,7 +1820,7 @@ IRInterpreter::executeStore(
 
     switch (params.extension) {
         case StoreExtension::NONE:
-            if (valueBits < accessBits) {
+            if (Mode != ExecutionMode::Prepared && valueBits < accessBits) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidOperandType
                 });
@@ -1715,10 +1873,11 @@ IRInterpreter::executeStore(
     };
 }
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeJump(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::IRJumpInstruction;
 
@@ -1728,7 +1887,7 @@ IRInterpreter::executeJump(
     const auto sources      = jump.getSources();
     const auto linkRegister = jump.getLinkRegister();
 
-    if (sources.size() != (linkRegister ? 2u : 1u) || jump.hasDestination()) {
+    if (Mode != ExecutionMode::Prepared && (sources.size() != (linkRegister ? 2u : 1u) || jump.hasDestination())) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidInstruction
         });
@@ -1742,12 +1901,23 @@ IRInterpreter::executeJump(
     );
 
     const unsigned targetBits = getTypeBitWidth(targetType);
-    if (targetBits != 32 && targetBits != 64) {
+    if (Mode != ExecutionMode::Prepared && (targetBits != 32 && targetBits != 64)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
     }
 
+    if constexpr (Mode == ExecutionMode::Validate) {
+        if (linkRegister) {
+            const auto* link = std::get_if<IRValue>(&sources[1]);
+            if (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type)) {
+                return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidOperandType});
+            }
+        }
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
     auto targetResult = resolveAddress(
         sources.front(),
         context
@@ -1775,7 +1945,8 @@ IRInterpreter::executeJump(
 
     if (linkRegister) {
         const auto* link = std::get_if<IRValue>(&sources[1]);
-        if (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type)) {
+        if (Mode != ExecutionMode::Prepared &&
+            (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type))) {
             return std::unexpected(IRExecutionError{
                 .code = IRExecutionErrorCode::InvalidOperandType
             });
@@ -1811,19 +1982,14 @@ IRInterpreter::executeJump(
 }
 
 
+template<IRInterpreter::ExecutionMode Mode>
 IRInterpreter::ExecutionResult
 IRInterpreter::executeSystem(
     const ir::IRInstruction& instruction,
-    IRExecutionContext&      context
+    IRExecutionContext*      executionContext
 ) const {
     using ir::SystemOp;
     using ir::IRSystemInstruction;
-
-    if (instruction.kind() != ir::IRKind::System) {
-        return std::unexpected(IRExecutionError{
-            .code = IRExecutionErrorCode::InvalidInstruction
-        });
-    }
 
     const auto& system =
         static_cast<const IRSystemInstruction&>(instruction);
@@ -1833,7 +1999,7 @@ IRInterpreter::executeSystem(
 
     switch (system.getOperation()) {
         case SystemOp::LOAD_IMMEDIATE: {
-            if (sources.size() != 1 || !destination.has_value()) {
+            if (Mode != ExecutionMode::Prepared && (sources.size() != 1 || !destination.has_value())) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidInstruction
                 });
@@ -1842,23 +2008,27 @@ IRInterpreter::executeSystem(
             const auto* immediate =
                 std::get_if<ir::IRImmediate>(&sources.front());
 
-            if (immediate == nullptr) {
+            if (Mode != ExecutionMode::Prepared && (immediate == nullptr)) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidOperand
                 });
             }
 
-            if (immediate->type != destination->type ||
-                getTypeBitWidth(immediate->type) == 0) {
+            if (Mode != ExecutionMode::Prepared && (immediate->type != destination->type ||
+                 getTypeBitWidth(immediate->type) == 0)) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidOperandType
                 });
             }
 
+            if constexpr (Mode == ExecutionMode::Validate) {
+                return continueExecution;
+            }
+
             auto destinationResult = defineDestination(
                 *destination,
                 immediate->value,
-                context
+                *executionContext
             );
 
             if (!destinationResult) {
@@ -1873,7 +2043,7 @@ IRInterpreter::executeSystem(
         }
 
         case SystemOp::ENVIRONMENT_CALL: {
-            if (sources.size() != 2 || destination.has_value()) {
+            if (Mode != ExecutionMode::Prepared && (sources.size() != 2 || destination.has_value())) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidInstruction
                 });
@@ -1885,16 +2055,16 @@ IRInterpreter::executeSystem(
             const auto* resumePC =
                 std::get_if<ir::IRImmediate>(&sources[1]);
 
-            if (instructionPC == nullptr ||
-                resumePC == nullptr) {
+            if (Mode != ExecutionMode::Prepared && (instructionPC == nullptr ||
+                 resumePC == nullptr)) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidOperand
                 });
             }
 
             const auto pcBits = getTypeBitWidth(instructionPC->type);
-            if ((pcBits != 32 && pcBits != 64) ||
-                getTypeBitWidth(resumePC->type) != pcBits) {
+            if (Mode != ExecutionMode::Prepared && ((pcBits != 32 && pcBits != 64) ||
+                 getTypeBitWidth(resumePC->type) != pcBits)) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidOperandType
                 });
@@ -1903,16 +2073,20 @@ IRInterpreter::executeSystem(
             const auto currentPC = instructionPC->value;
             const auto nextPC = resumePC->value;
 
-            if (currentPC >= GuestMemory::addressSpaceSize ||
-                nextPC >= GuestMemory::addressSpaceSize ||
-                currentPC % rv32InstructionSize != 0 ||
-                nextPC != (currentPC + rv32InstructionSize) % GuestMemory::addressSpaceSize) {
+            if (Mode != ExecutionMode::Prepared && (currentPC >= GuestMemory::addressSpaceSize ||
+                 nextPC >= GuestMemory::addressSpaceSize ||
+                 currentPC % rv32InstructionSize != 0 ||
+                 nextPC != (currentPC + rv32InstructionSize) % GuestMemory::addressSpaceSize)) {
                 return std::unexpected(IRExecutionError{
                     .code = IRExecutionErrorCode::InvalidControlFlow
                 });
             }
 
-            context.cpuState().setPC(currentPC);
+            if constexpr (Mode == ExecutionMode::Validate) {
+                return continueExecution;
+            }
+
+            executionContext->cpuState().setPC(currentPC);
 
             return IRExecutionResult{
                 .status = IRExecutionStatus::SystemEvent

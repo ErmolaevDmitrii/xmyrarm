@@ -16,17 +16,24 @@ public:
     InterpreterBlockExecutor(
         RV32BlockLifter& blockLifter,
         GuestMemory&     memory
-    ) noexcept : BlockExecutor(memory), blockLifter_(blockLifter) {}
+    ) noexcept :
+        BlockExecutor ( memory      ),
+        blockLifter_  ( blockLifter )
+    {}
 
     [[nodiscard]]
     ExecutionResult step(CPUState& cpuState) override;
 
 private:
-    using IRBlockCache = std::unordered_map<std::uint64_t, ir::IRBasicBlock>;
+    using IRBlockCache = std::unordered_map<
+        std::uint64_t,
+        interpreter::PreparedIRBlock
+    >;
 
-    RV32BlockLifter&           blockLifter_;
-    interpreter::IRInterpreter interpreter_;
-    IRBlockCache               cache_;
+    RV32BlockLifter&            blockLifter_;
+    interpreter::IRInterpreter  interpreter_;
+    interpreter::IRValueStorage values_;
+    IRBlockCache                cache_;
 };
 
 }

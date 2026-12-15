@@ -23,10 +23,10 @@ InterpreterBlockExecutor::step(CPUState& cpuState) {
             });
         }
 
-        block = cache_.try_emplace(guestPC, std::move(*result)).first;
+        block = cache_.try_emplace(guestPC, interpreter_.prepare(std::move(*result))).first;
     }
 
-    interpreter::IRExecutionContext context(cpuState, memory());
+    interpreter::IRExecutionContext context(cpuState, memory(), values_);
     auto result = interpreter_.execute(block->second, context);
     if (!result) {
         return std::unexpected(ExecutionError{

@@ -20,14 +20,7 @@ using xmyrarm::CPUState;
 enum class IRExecutionContextError : std::uint8_t {
     UndefinedSSAValue,
     DuplicateSSAValue,
-    SSAValueTypeMismatch
-};
-
-using IRValueId = std::uint64_t;
-
-struct RuntimeValue {
-    std::uint64_t bits;
-    IRType type;
+    ValueTypeMismatch
 };
 
 class IRExecutionContext {
@@ -35,23 +28,30 @@ public:
     IRExecutionContext(
         CPUState&    cpuState,
         GuestMemory& memory
-    ) noexcept;
+    ) : cpuState_( cpuState ),
+        memory_  ( memory   )
+    {}
 
     [[nodiscard]]
-    CPUState& cpuState() noexcept;
+    CPUState& cpuState() noexcept {
+        return cpuState_;
+    }
 
     [[nodiscard]]
-    const CPUState& cpuState() const noexcept;
+    const CPUState& cpuState() const noexcept {
+        return cpuState_;
+    }
 
     [[nodiscard]]
-    GuestMemory& memory() noexcept;
+    GuestMemory& memory() noexcept {
+        return memory_;
+    }
 
     using GetValueResult = std::expected<
         std::uint64_t,
         IRExecutionContextError
     >;
 
-    // Returns SSAValueTypeMismatch when the stored type differs from value.type.
     GetValueResult getValue(
         const IRValue& value
     ) const;
@@ -71,6 +71,13 @@ public:
     }
 
 private:
+    struct RuntimeValue {
+        std::uint64_t bits;
+        IRType type;
+    };
+
+    using IRValueId = std::uint64_t;
+
     CPUState&    cpuState_;
     GuestMemory& memory_;
 

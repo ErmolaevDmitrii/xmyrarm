@@ -65,6 +65,7 @@ private:
     std::uint8_t   decodeFm    (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodePred  (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodeSucc  (const std::uint32_t& word) const noexcept;
+    std::uint16_t  decodeCsr   (const std::uint32_t& word) const noexcept;
     Immediate decodeImm   (
         const std::uint32_t&     word,
         const Format&            format,

@@ -379,14 +379,35 @@ RV32IM_ZbbDecoder::decodeJalOpcodeInstruction (void) const noexcept {
 
 RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
 RV32IM_ZbbDecoder::decodeSystemOpcodeInstruction (const std::uint32_t& word) const noexcept {
-    switch (word) {
-        case 0x00000073:
-            return InstructionOpcode::ECALL;
-        case 0x00100073:
-            return InstructionOpcode::EBREAK;
+    const std::uint8_t funct3 = decodeFunct3(word);
+
+    switch (funct3) {
+        case 0x0: {
+            switch (word) {
+                case 0x00000073:
+                    return InstructionOpcode::ECALL;
+                case 0x00100073:
+                    return InstructionOpcode::EBREAK;
+                default:
+                    return std::nullopt;
+            }
+        }
+        case 0x1:
+            return InstructionOpcode::CSRRW;
+        case 0x2:
+            return InstructionOpcode::CSRRS;
+        case 0x3:
+            return InstructionOpcode::CSRRC;
+        case 0x5:
+            return InstructionOpcode::CSRRWI;
+        case 0x6:
+            return InstructionOpcode::CSRRSI;
+        case 0x7:
+            return InstructionOpcode::CSRRCI;
         default:
             return std::nullopt;
     }
+    std::unreachable();
 }
 
 
@@ -452,7 +473,7 @@ RV32IM_ZbbDecoder::decodeOperands(
         case InstructionOpcode::LHU:
         case InstructionOpcode::JALR:
             return Operands{
-                .rd = decodeRd(word),
+                .rd  = decodeRd(word),
                 .rs1 = decodeRs1(word),
                 .imm = decodeImm(
                     word, format, instructionOpcode
@@ -463,8 +484,8 @@ RV32IM_ZbbDecoder::decodeOperands(
         case InstructionOpcode::SRAI:
         case InstructionOpcode::RORI:
             return Operands{
-                .rd = decodeRd(word),
-                .rs1 = decodeRs1(word),
+                .rd    = decodeRd(word),
+                .rs1   = decodeRs1(word),
                 .shamt = decodeShamt(word)
             };
         case InstructionOpcode::CLZ:
@@ -476,7 +497,7 @@ RV32IM_ZbbDecoder::decodeOperands(
         case InstructionOpcode::ORC_B:
         case InstructionOpcode::REV8:
             return Operands{
-                .rd = decodeRd(word),
+                .rd  = decodeRd(word),
                 .rs1 = decodeRs1(word)
             };
         case InstructionOpcode::SB:
@@ -514,6 +535,22 @@ RV32IM_ZbbDecoder::decodeOperands(
         case InstructionOpcode::ECALL:
         case InstructionOpcode::EBREAK:
             return Operands{};
+        case InstructionOpcode::CSRRW:
+        case InstructionOpcode::CSRRS:
+        case InstructionOpcode::CSRRC:
+            return Operands{
+                .rd  = decodeRd(word),
+                .rs1 = decodeRs1(word),
+                .csr = decodeCsr(word)
+            };
+        case InstructionOpcode::CSRRWI:
+        case InstructionOpcode::CSRRSI:
+        case InstructionOpcode::CSRRCI:
+            return Operands{
+                .rd  = decodeRd(word),
+                .imm = decodeImm(word, format, instructionOpcode),
+                .csr = decodeCsr(word)
+            };
         default:
             return std::nullopt;
     }
@@ -549,6 +586,11 @@ RV32IM_ZbbDecoder::decodeImm(
                 case InstructionOpcode::SRLI:
                 case InstructionOpcode::SRAI:
                     imm.u32 = (word & 0x1F000000) >> 20;
+                    break;
+                case InstructionOpcode::CSRRWI:
+                case InstructionOpcode::CSRRSI:
+                case InstructionOpcode::CSRRCI:
+                    imm.u32 = (word & 0x000F8000) >> 15;
                     break;
                 default:
                     imm.i32 = static_cast<int32_t>(word & 0xFFF00000) >> 20;
@@ -600,6 +642,12 @@ std::uint8_t
 RV32IM_ZbbDecoder::decodeSucc (const std::uint32_t& word) const noexcept {
     return (word & 0x00F00000) >> 20;
 }
+
+std::uint16_t
+RV32IM_ZbbDecoder::decodeCsr (const std::uint32_t& word) const noexcept {
+    return (word & 0xFFF00000) >> 20;
+}
+
 
 }
 }

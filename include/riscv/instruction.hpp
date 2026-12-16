@@ -46,6 +46,7 @@ struct Operands {
     std::optional<std::uint8_t>   fm;
     std::optional<std::uint8_t>   pred;
     std::optional<std::uint8_t>   succ;
+    std::optional<std::uint16_t>  csr;
 };
 
 enum class InstructionOpcode : std::uint8_t {
@@ -136,6 +137,14 @@ enum class InstructionOpcode : std::uint8_t {
     RORI,
     ORC_B,
     REV8,
+
+    // Control Status registers acesss instructions (Zicsr extension)
+    CSRRW,
+    CSRRS,
+    CSRRC,
+    CSRRWI,
+    CSRRSI,
+    CSRRCI
 };
 
 class RV32IM_ZbbInstruction final : public Instruction {

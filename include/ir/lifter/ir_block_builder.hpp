@@ -41,6 +41,16 @@ public:
         std::uint32_t reg
     );
 
+    IRValue emitReadCsr(
+        std::uint32_t addr,
+        IRType        type
+    );
+
+    void emitWriteCsr(
+        std::uint32_t addr,
+        IRValue       value
+    );
+
     IRValue emitArithmetic(
         ArithmeticOp op,
         IRType       type,

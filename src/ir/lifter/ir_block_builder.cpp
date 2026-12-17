@@ -122,7 +122,9 @@ IRBlockBuilder::emitCompare(
 IRValue
 IRBlockBuilder::emitBitManipulation(BitManipulationOp op, IRType type, IROperand source) {
     const auto dst = createValue(type);
-    emit(std::make_unique<IRBitManipulationInstruction>(op, dst, source));
+    emit(std::make_unique<IRBitManipulationInstruction>(
+        op, dst, source
+    ));
     return dst;
 }
 
@@ -199,6 +201,36 @@ void
 IRBlockBuilder::emit(IRInstructionPtr instruction) {
     [[maybe_unused]] const bool appended = block_.append(std::move(instruction));
     assert(appended);
+}
+
+IRValue
+IRBlockBuilder::emitReadCsr(
+    std::uint32_t addr,
+    IRType        type
+) {
+    IRValue dst = createValue(type);
+    emit(std::make_unique<IRReadCsrInstruction>(
+        IRGuestCsr {
+            .address = addr,
+            .type    = type
+        },
+        dst));
+    return dst;
+}
+
+void
+IRBlockBuilder::emitWriteCsr(
+    std::uint32_t addr,
+    IRValue       value
+) {
+    emit(std::make_unique<IRWriteCsrInstruction>(
+        value,
+        IRGuestCsr {
+            .address = addr,
+            .type    = value.type
+        }
+    ));
+    return;
 }
 
 }

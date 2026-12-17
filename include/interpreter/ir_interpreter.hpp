@@ -159,6 +159,11 @@ private:
         IRExecutionContext*  executionContext
     ) const;
 
+    template<ExecutionMode Mode>
+    ExecutionResult executeCsrAccess(
+        const IRInstruction& instruction,
+        IRExecutionContext*  executionContext
+    ) const;
 };
 
 class PreparedIRBlock {

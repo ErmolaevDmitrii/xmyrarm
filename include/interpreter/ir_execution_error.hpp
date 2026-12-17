@@ -26,6 +26,8 @@ enum class IRExecutionErrorCode : std::uint8_t {
     GuestRegisterReadFailed,
     GuestRegisterWriteFailed,
 
+    GuestCsrAccessFailed,
+
     GuestMemoryAccessFailed,
 
     InvalidControlFlow,

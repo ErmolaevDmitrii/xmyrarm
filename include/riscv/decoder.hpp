@@ -47,6 +47,8 @@ private:
     InstructionOpcodeDecodeResult decodeJalrOpcodeInstruction    (const std::uint32_t& word) const noexcept;
     InstructionOpcodeDecodeResult decodeJalOpcodeInstruction     (void                     ) const noexcept;
     InstructionOpcodeDecodeResult decodeSystemOpcodeInstruction  (const std::uint32_t& word) const noexcept;
+    InstructionOpcodeDecodeResult decodeFusedFpOpcodeInstruction(const std::uint32_t& word, Opcode opcode) const noexcept;
+    InstructionOpcodeDecodeResult decodeOpFpOpcodeInstruction   (const std::uint32_t& word) const noexcept;
 
     std::uint8_t decodeFunct3 (const std::uint32_t& word) const noexcept;
     std::uint8_t decodeFunct7 (const std::uint32_t& word) const noexcept;
@@ -61,6 +63,7 @@ private:
     std::uint8_t   decodeRd    (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodeRs1   (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodeRs2   (const std::uint32_t& word) const noexcept;
+    std::uint8_t   decodeRs3   (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodeShamt (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodeFm    (const std::uint32_t& word) const noexcept;
     std::uint8_t   decodePred  (const std::uint32_t& word) const noexcept;

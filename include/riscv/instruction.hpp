@@ -11,12 +11,19 @@ namespace riscv {
 
 enum class Opcode : std::uint8_t {
     LOAD     = 0x03,
+    LOADFP   = 0x07,
     MISC_MEM = 0x0F,
     OP_IMM   = 0x13,
     AUIPC    = 0x17,
     STORE    = 0x23,
+    STOREFP  = 0x27,
     OP       = 0x33,
     LUI      = 0x37,
+    MADD     = 0x43,
+    MSUB     = 0x47,
+    NMSUB    = 0x4B,
+    NMADD    = 0x4F,
+    OPFP     = 0x53,
     BRANCH   = 0x63,
     JALR     = 0x67,
     JAL      = 0x6F,
@@ -29,7 +36,8 @@ enum class Format : std::uint8_t {
     S,   // imm[11:5], rs2, rs1, funct3, [4:0] immediate
     B,   // imm[12|10:5], rs2, rs1, funct3, imm[4:1|11]
     U,   // imm[31:12], rd
-    J    // imm[20|10:1|11|19:12], rd
+    J,   // imm[20|10:1|11|19:12], rd
+    R4   // rs3, fmt, rs2, rs1, rm, rd
 };
 
 union Immediate {
@@ -47,6 +55,11 @@ struct Operands {
     std::optional<std::uint8_t>   pred;
     std::optional<std::uint8_t>   succ;
     std::optional<std::uint16_t>  csr;
+    std::optional<std::uint8_t>   fd;
+    std::optional<std::uint8_t>   fs1;
+    std::optional<std::uint8_t>   fs2;
+    std::optional<std::uint8_t>   fs3;
+    std::optional<std::uint8_t>   rm;
 };
 
 enum class InstructionOpcode : std::uint8_t {
@@ -144,7 +157,35 @@ enum class InstructionOpcode : std::uint8_t {
     CSRRC,
     CSRRWI,
     CSRRSI,
-    CSRRCI
+    CSRRCI,
+
+    // Floating point instructions (F extension)
+    FLW,
+    FSW,
+    FMADD_S,
+    FMSUB_S,
+    FNMSUB_S,
+    FNMADD_S,
+    FADD_S,
+    FSUB_S,
+    FMUL_S,
+    FDIV_S,
+    FSQRT_S,
+    FSGNJ_S,
+    FSGNJN_S,
+    FSGNJX_S,
+    FMIN_S,
+    FMAX_S,
+    FEQ_S,
+    FLT_S,
+    FLE_S,
+    FCVT_W_S,
+    FCVT_WU_S,
+    FCVT_S_W,
+    FCVT_S_WU,
+    FMV_X_W,
+    FMV_W_X,
+    FCLASS_S
 };
 
 class RV32IM_ZbbInstruction final : public Instruction {

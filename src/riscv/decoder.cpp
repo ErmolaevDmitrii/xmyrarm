@@ -3,6 +3,18 @@
 namespace xmyrarm{
 namespace riscv {
 
+namespace {
+
+constexpr bool isSinglePrecision(std::uint32_t word) noexcept {
+    return (word & 0x06000000u) == 0;
+}
+
+constexpr bool isValidRoundingMode(std::uint8_t rm) noexcept {
+    return rm <= 4 || rm == 7;
+}
+
+}
+
 DecodeResult
 RV32IM_ZbbDecoder::decode(std::span<const std::uint8_t> bytes) const {
     BytesPackResult word_opt = packBytes(bytes);
@@ -73,12 +85,19 @@ RV32IM_ZbbDecoder::decodeOpcode(const std::uint32_t &word) const noexcept {
 
     switch (wordOpcodePart) {
         case std::to_underlying(Opcode::LOAD):
+        case std::to_underlying(Opcode::LOADFP):
         case std::to_underlying(Opcode::MISC_MEM):
         case std::to_underlying(Opcode::OP_IMM):
         case std::to_underlying(Opcode::AUIPC):
         case std::to_underlying(Opcode::STORE):
+        case std::to_underlying(Opcode::STOREFP):
         case std::to_underlying(Opcode::OP):
         case std::to_underlying(Opcode::LUI):
+        case std::to_underlying(Opcode::MADD):
+        case std::to_underlying(Opcode::MSUB):
+        case std::to_underlying(Opcode::NMSUB):
+        case std::to_underlying(Opcode::NMADD):
+        case std::to_underlying(Opcode::OPFP):
         case std::to_underlying(Opcode::BRANCH):
         case std::to_underlying(Opcode::JALR):
         case std::to_underlying(Opcode::JAL):
@@ -93,14 +112,22 @@ Format
 RV32IM_ZbbDecoder::decodeFormat(const Opcode& opcode) const noexcept {
     switch (opcode) {
         case Opcode::OP:
+        case Opcode::OPFP:
             return Format::R;
+        case Opcode::MADD:
+        case Opcode::MSUB:
+        case Opcode::NMSUB:
+        case Opcode::NMADD:
+            return Format::R4;
         case Opcode::LOAD:
+        case Opcode::LOADFP:
         case Opcode::MISC_MEM:
         case Opcode::OP_IMM:
         case Opcode::JALR:
         case Opcode::SYSTEM:
             return Format::I;
         case Opcode::STORE:
+        case Opcode::STOREFP:
             return Format::S;
         case Opcode::BRANCH:
             return Format::B;
@@ -141,6 +168,19 @@ RV32IM_ZbbDecoder::decodeInstructionOpcode(
             return decodeJalOpcodeInstruction();
         case Opcode::SYSTEM:
             return decodeSystemOpcodeInstruction(word);
+        case Opcode::LOADFP:
+        case Opcode::STOREFP:
+            if (decodeFunct3(word) == 0x2) {
+                return opcode == Opcode::LOADFP ? InstructionOpcode::FLW : InstructionOpcode::FSW;
+            }
+            return std::nullopt;
+        case Opcode::MADD:
+        case Opcode::MSUB:
+        case Opcode::NMSUB:
+        case Opcode::NMADD:
+            return decodeFusedFpOpcodeInstruction(word, opcode);
+        case Opcode::OPFP:
+            return decodeOpFpOpcodeInstruction(word);
         default:
             return std::nullopt;
     }
@@ -410,6 +450,91 @@ RV32IM_ZbbDecoder::decodeSystemOpcodeInstruction (const std::uint32_t& word) con
     std::unreachable();
 }
 
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeFusedFpOpcodeInstruction(
+    const std::uint32_t& word,
+    Opcode opcode
+) const noexcept {
+    if (!isSinglePrecision(word) || !isValidRoundingMode(decodeFunct3(word))) {
+        return std::nullopt;
+    }
+
+    switch (opcode) {
+        case Opcode::MADD:  return InstructionOpcode::FMADD_S;
+        case Opcode::MSUB:  return InstructionOpcode::FMSUB_S;
+        case Opcode::NMSUB: return InstructionOpcode::FNMSUB_S;
+        case Opcode::NMADD: return InstructionOpcode::FNMADD_S;
+        default:            return std::nullopt;
+    }
+}
+
+RV32IM_ZbbDecoder::InstructionOpcodeDecodeResult
+RV32IM_ZbbDecoder::decodeOpFpOpcodeInstruction(const std::uint32_t& word) const noexcept {
+    using O = InstructionOpcode;
+    using Result = InstructionOpcodeDecodeResult;
+
+    if (!isSinglePrecision(word)) {
+        return std::nullopt;
+    }
+
+    const auto funct5 = decodeFunct7(word) >> 2;
+    const auto funct3 = decodeFunct3(word);
+    const auto rs2 = decodeRs2(word);
+    const bool validRm = isValidRoundingMode(funct3);
+
+    // In OP-FP, funct7 contains funct5 in bits 31:27 and fmt in bits 26:25.
+    switch (funct5) {
+        case 0x00: return validRm ? Result{O::FADD_S} : std::nullopt;
+        case 0x01: return validRm ? Result{O::FSUB_S} : std::nullopt;
+        case 0x02: return validRm ? Result{O::FMUL_S} : std::nullopt;
+        case 0x03: return validRm ? Result{O::FDIV_S} : std::nullopt;
+        case 0x04:
+            switch (funct3) {
+                case 0:  return O::FSGNJ_S;
+                case 1:  return O::FSGNJN_S;
+                case 2:  return O::FSGNJX_S;
+                default: return std::nullopt;
+            }
+        case 0x05:
+            switch (funct3) {
+                case 0:  return O::FMIN_S;
+                case 1:  return O::FMAX_S;
+                default: return std::nullopt;
+            }
+        case 0x0B:
+            return validRm && rs2 == 0 ? Result{O::FSQRT_S} : std::nullopt;
+        case 0x14:
+            switch (funct3) {
+                case 0:  return O::FLE_S;
+                case 1:  return O::FLT_S;
+                case 2:  return O::FEQ_S;
+                default: return std::nullopt;
+            }
+        case 0x18:
+        case 0x1A:
+            if (!validRm || rs2 > 1) {
+                return std::nullopt;
+            }
+            if (funct5 == 0x18) {
+                return rs2 == 0 ? O::FCVT_W_S : O::FCVT_WU_S;
+            }
+            return rs2 == 0 ? O::FCVT_S_W : O::FCVT_S_WU;
+        case 0x1C:
+            if (rs2 != 0) {
+                return std::nullopt;
+            }
+            switch (funct3) {
+                case 0:  return O::FMV_X_W;
+                case 1:  return O::FCLASS_S;
+                default: return std::nullopt;
+            }
+        case 0x1E:
+            return rs2 == 0 && funct3 == 0 ? Result{O::FMV_W_X} : std::nullopt;
+        default:
+            return std::nullopt;
+    }
+}
+
 
 std::uint8_t
 RV32IM_ZbbDecoder::decodeFunct3(const std::uint32_t& word) const noexcept {
@@ -551,6 +676,88 @@ RV32IM_ZbbDecoder::decodeOperands(
                 .imm = decodeImm(word, format, instructionOpcode),
                 .csr = decodeCsr(word)
             };
+        case InstructionOpcode::FLW:
+            return Operands{
+                .rs1 = decodeRs1(word),
+                .imm = decodeImm(word, format, instructionOpcode),
+                .fd  = decodeRd(word)
+            };
+        case InstructionOpcode::FSW:
+            return Operands{
+                .rs1 = decodeRs1(word),
+                .imm = decodeImm(word, format, instructionOpcode),
+                .fs2 = decodeRs2(word)
+            };
+        case InstructionOpcode::FMADD_S:
+        case InstructionOpcode::FMSUB_S:
+        case InstructionOpcode::FNMSUB_S:
+        case InstructionOpcode::FNMADD_S:
+            return Operands{
+                .fd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .fs2 = decodeRs2(word),
+                .fs3 = decodeRs3(word),
+                .rm  = decodeFunct3(word)
+            };
+        case InstructionOpcode::FADD_S:
+        case InstructionOpcode::FSUB_S:
+        case InstructionOpcode::FMUL_S:
+        case InstructionOpcode::FDIV_S:
+            return Operands{
+                .fd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .fs2 = decodeRs2(word),
+                .rm  = decodeFunct3(word)
+            };
+        case InstructionOpcode::FSQRT_S:
+            return Operands{
+                .fd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .rm  = decodeFunct3(word)
+            };
+        case InstructionOpcode::FSGNJ_S:
+        case InstructionOpcode::FSGNJN_S:
+        case InstructionOpcode::FSGNJX_S:
+        case InstructionOpcode::FMIN_S:
+        case InstructionOpcode::FMAX_S:
+            return Operands{
+                .fd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .fs2 = decodeRs2(word)
+            };
+        case InstructionOpcode::FEQ_S:
+        case InstructionOpcode::FLT_S:
+        case InstructionOpcode::FLE_S:
+            return Operands{
+                .rd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .fs2 = decodeRs2(word)
+            };
+        case InstructionOpcode::FCVT_W_S:
+        case InstructionOpcode::FCVT_WU_S:
+            return Operands{
+                .rd  = decodeRd(word),
+                .fs1 = decodeRs1(word),
+                .rm  = decodeFunct3(word)
+            };
+        case InstructionOpcode::FCVT_S_W:
+        case InstructionOpcode::FCVT_S_WU:
+            return Operands{
+                .rs1 = decodeRs1(word),
+                .fd  = decodeRd(word),
+                .rm  = decodeFunct3(word)
+            };
+        case InstructionOpcode::FMV_X_W:
+        case InstructionOpcode::FCLASS_S:
+            return Operands{
+                .rd  = decodeRd(word),
+                .fs1 = decodeRs1(word)
+            };
+        case InstructionOpcode::FMV_W_X:
+            return Operands{
+                .rs1 = decodeRs1(word),
+                .fd  = decodeRd(word)
+            };
         default:
             return std::nullopt;
     }
@@ -569,6 +776,11 @@ RV32IM_ZbbDecoder::decodeRs1(const std::uint32_t& word) const noexcept {
 std::uint8_t
 RV32IM_ZbbDecoder::decodeRs2(const std::uint32_t& word) const noexcept {
     return ((word & 0x01F00000) >> 20);
+}
+
+std::uint8_t
+RV32IM_ZbbDecoder::decodeRs3(const std::uint32_t& word) const noexcept {
+    return (word >> 27) & 0x1F;
 }
 
 Immediate

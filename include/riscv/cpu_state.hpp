@@ -5,11 +5,18 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <expected>
 
 #include "../cpu_state.hpp"
 
 namespace xmyrarm {
 namespace riscv {
+
+enum class CsrAddress : uint32_t {
+    FFLAGS = 0x001,
+    FRM    = 0x002,
+    FCSR   = 0x003
+};
 
 class RV32IM_ZbbCPUState final : public CPUState {
 public:
@@ -107,10 +114,62 @@ public:
         return &storage_;
     }
 
+    [[nodiscard]]
+    ReadCsrResult
+    readCsr(const std::uint32_t& addr) const noexcept override {
+        switch (addr)
+        {
+            case static_cast<std::uint32_t>
+                (CsrAddress::FFLAGS):
+                return storage_.fcsr & 0x1F;
+            case static_cast<std::uint32_t>
+                (CsrAddress::FRM):
+                return (storage_.fcsr >> 5) & 0x07;
+            case static_cast<std::uint32_t>
+                (CsrAddress::FCSR):
+                return storage_.fcsr & 0xFF;
+            default:
+                return std::unexpected(
+                    CsrAccessError::InvalidCsr
+                );
+        }
+    }
+
+    [[nodiscard]]
+    WriteCsrResult
+    writeCsr(
+        const std::uint32_t& addr,
+        const std::uint64_t& value
+    ) noexcept override {
+        switch (addr) {
+            case static_cast<std::uint32_t>
+                (CsrAddress::FRM):
+                storage_.fcsr = (storage_.fcsr & ~0xE0u) |
+                                ((value & 0x07u) << 5);
+                break;
+            case static_cast<std::uint32_t>
+                (CsrAddress::FFLAGS):
+                storage_.fcsr = (storage_.fcsr & ~0x1Fu) |
+                                (value & 0x1Fu);
+                break;
+            case static_cast<std::uint32_t>
+                (CsrAddress::FCSR):
+                storage_.fcsr = value & 0xFFu;
+                break;
+            default:
+                return std::unexpected(
+                    CsrAccessError::InvalidCsr
+                );
+        }
+        return {};
+    }
+
+
 private:
     struct Storage {
         std::uint32_t gpr[GPR_COUNT]{};
         std::uint32_t pc{};
+        std::uint32_t fcsr{};
     };
 
     static_assert(std::is_standard_layout_v<Storage>);

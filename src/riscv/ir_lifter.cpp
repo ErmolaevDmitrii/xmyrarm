@@ -181,6 +181,19 @@ RV32IM_ZbbIRLifter::lift(
             return std::unexpected(
                 IRLiftError::InstructionNotImplemented
             );
+        // Control Status Registers operation instructions (Zicsr extension)
+        case InstructionOpcode::CSRRW:
+            return liftCsrrw(*rvInstr, builder);
+        case InstructionOpcode::CSRRS:
+            return liftCsrrs(*rvInstr, builder);
+        case InstructionOpcode::CSRRC:
+            return liftCsrrc(*rvInstr, builder);
+        case InstructionOpcode::CSRRWI:
+            return liftCsrrwi(*rvInstr, builder);
+        case InstructionOpcode::CSRRSI:
+            return liftCsrrsi(*rvInstr, builder);
+        case InstructionOpcode::CSRRCI:
+            return liftCsrrci(*rvInstr, builder);
         default:
             return std::unexpected(
                 IRLiftError::InvalidInstruction
@@ -279,7 +292,7 @@ RV32IM_ZbbIRLifter::ReadRegister(
 void
 RV32IM_ZbbIRLifter::WriteRegister(
     const std::uint8_t& reg,
-    const IRValue&    value,
+    const IRValue&      value,
     IRBlockBuilder&     builder
 ) {
     if (reg == 0) {
@@ -2371,6 +2384,401 @@ RV32IM_ZbbIRLifter::liftJalr(
     );
 
     return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrw(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    std::uint8_t  rs1 = *instruction.operands.rs1;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || rs1 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand newCsrValue = ReadRegister(
+        rs1,
+        IRType::U32,
+        builder
+    );
+
+    if (rd != 0) {
+        IRValue value = builder.emitCsrSwap(
+            csrReg,
+            newCsrValue
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        builder.emitCsrWrite(
+            csrReg,
+            newCsrValue
+        );
+
+        return {};
+    }
+    std::unreachable();
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrs(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    std::uint8_t  rs1 = *instruction.operands.rs1;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || rs1 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand mask = ReadRegister(
+        rs1,
+        IRType::U32,
+        builder
+    );
+
+    if (rs1 != 0) {
+        IRValue value = builder.emitCsrSetBits(
+            csrReg,
+            mask
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        IRValue value = builder.emitCsrRead(
+            csrReg
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    std::unreachable();
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrc(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.rs1 == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    std::uint8_t  rs1 = *instruction.operands.rs1;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || rs1 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand mask = ReadRegister(
+        rs1,
+        IRType::U32,
+        builder
+    );
+
+    if (rs1 != 0) {
+        IRValue value = builder.emitCsrClearBits(
+            csrReg,
+            mask
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        IRValue value = builder.emitCsrRead(
+            csrReg
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    std::unreachable();
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrwi(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    Immediate     imm = *instruction.operands.imm;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || imm.u32 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand newCsrValue = builder.createImmediate(
+        IRType::U32,
+        imm.u32
+    );
+
+    if (rd != 0) {
+        IRValue value = builder.emitCsrSwap(
+            csrReg,
+            newCsrValue
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        builder.emitCsrWrite(
+            csrReg,
+            newCsrValue
+        );
+
+        return {};
+    }
+    std::unreachable();
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrsi(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    Immediate     imm = *instruction.operands.imm;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || imm.u32 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand mask = builder.createImmediate(
+        IRType::U32,
+        imm.u32
+    );
+
+    if (imm.u32 != 0) {
+        IRValue value = builder.emitCsrSetBits(
+            csrReg,
+            mask
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        IRValue value = builder.emitCsrRead(
+            csrReg
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    std::unreachable();
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftCsrrci(
+    const GuestInstruction& instruction,
+    IRBlockBuilder&         builder
+) {
+    if (instruction.operands.csr == std::nullopt ||
+        instruction.operands.imm == std::nullopt ||
+        instruction.operands.rd  == std::nullopt) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint16_t csr = *instruction.operands.csr;
+    Immediate     imm = *instruction.operands.imm;
+    std::uint8_t  rd  = *instruction.operands.rd;
+
+    if (csr >= 0x1000 || imm.u32 > 31 || rd > 31) {
+        return std::unexpected(
+            IRLiftError::InvalidInstruction
+        );
+    }
+
+    std::uint32_t csrAddr = static_cast<std::uint32_t>(
+        csr & 0xFFF
+    );
+
+    IRGuestCsr csrReg = IRGuestCsr{
+        .address = csrAddr,
+        .type    = IRType::U32
+    };
+
+    IROperand mask = builder.createImmediate(
+        IRType::U32,
+        imm.u32
+    );
+
+    if (imm.u32 != 0) {
+        IRValue value = builder.emitCsrClearBits(
+            csrReg,
+            mask
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    else {
+        IRValue value = builder.emitCsrRead(
+            csrReg
+        );
+
+        WriteRegister(
+            rd,
+            value,
+            builder
+        );
+
+        return {};
+    }
+    std::unreachable();
 }
 
 }

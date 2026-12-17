@@ -204,34 +204,89 @@ IRBlockBuilder::emit(IRInstructionPtr instruction) {
 }
 
 IRValue
-IRBlockBuilder::emitReadCsr(
-    std::uint32_t addr,
-    IRType        type
+IRBlockBuilder::emitCsrRead(
+    IRGuestCsr csr
 ) {
-    IRValue dst = createValue(type);
-    emit(std::make_unique<IRReadCsrInstruction>(
-        IRGuestCsr {
-            .address = addr,
-            .type    = type
+    IRValue dst = createValue(csr.type);
+    emit(std::make_unique<IRCsrAccessInstruction>(
+        CsrParameters{
+            .operation = CsrOperation::READ,
+            .csr       = csr
         },
-        dst));
+        std::nullopt,
+        dst
+    ));
+
     return dst;
 }
 
 void
-IRBlockBuilder::emitWriteCsr(
-    std::uint32_t addr,
-    IRValue       value
+IRBlockBuilder::emitCsrWrite(
+    IRGuestCsr csr,
+    IROperand  value
 ) {
-    emit(std::make_unique<IRWriteCsrInstruction>(
+    emit(std::make_unique<IRCsrAccessInstruction>(
+        CsrParameters{
+            .operation = CsrOperation::WRITE,
+            .csr       = csr
+        },
         value,
-        IRGuestCsr {
-            .address = addr,
-            .type    = value.type
-        }
+        std::nullopt
     ));
     return;
 }
+
+IRValue
+IRBlockBuilder::emitCsrSwap(
+    IRGuestCsr csr,
+    IROperand  value
+) {
+    IRValue dst = createValue(csr.type);
+    emit(std::make_unique<IRCsrAccessInstruction>(
+        CsrParameters{
+            .operation = CsrOperation::SWAP,
+            .csr       = csr
+        },
+        value,
+        dst
+    ));
+    return dst;
+}
+
+IRValue
+IRBlockBuilder::emitCsrSetBits(
+    IRGuestCsr csr,
+    IROperand  mask
+) {
+    IRValue dst = createValue(csr.type);
+    emit(std::make_unique<IRCsrAccessInstruction>(
+        CsrParameters{
+            .operation = CsrOperation::SET_BITS,
+            .csr       = csr
+        },
+        mask,
+        dst
+    ));
+    return dst;
+}
+
+IRValue
+IRBlockBuilder::emitCsrClearBits(
+    IRGuestCsr csr,
+    IROperand  mask
+) {
+    IRValue dst = createValue(csr.type);
+    emit(std::make_unique<IRCsrAccessInstruction>(
+        CsrParameters{
+            .operation = CsrOperation::CLEAR_BITS,
+            .csr       = csr
+        },
+        mask,
+        dst
+    ));
+    return dst;
+}
+
 
 }
 }

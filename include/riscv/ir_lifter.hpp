@@ -12,6 +12,8 @@ namespace riscv {
 using ir::IRType;
 using ir::IRValue;
 using ir::IRImmediate;
+using ir::IRGuestCsr;
+using ir::IRGuestRegister;
 using ir::IROperand;
 using ir::ir_lifter::IRBlockBuilder;
 using ir::ir_lifter::IRLifter;
@@ -234,6 +236,36 @@ private:
         const GuestInstruction& instruction,
         const std::uint64_t&     guestInstructionPC,
         IRBlockBuilder&          builder
+    );
+
+    IRLiftResult liftCsrrw(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftCsrrs(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftCsrrc(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftCsrrwi(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftCsrrsi(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
+    );
+
+    IRLiftResult liftCsrrci(
+        const GuestInstruction& instruction,
+        IRBlockBuilder&         builder
     );
 
     IROperand ReadRegister(

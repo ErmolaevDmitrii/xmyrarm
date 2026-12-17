@@ -41,14 +41,28 @@ public:
         std::uint32_t reg
     );
 
-    IRValue emitReadCsr(
-        std::uint32_t addr,
-        IRType        type
+    IRValue emitCsrRead(
+        IRGuestCsr csr
     );
 
-    void emitWriteCsr(
-        std::uint32_t addr,
-        IRValue       value
+    void emitCsrWrite(
+        IRGuestCsr csr,
+        IROperand  value
+    );
+
+    IRValue emitCsrSwap(
+        IRGuestCsr csr,
+        IROperand  value
+    );
+
+    IRValue emitCsrSetBits(
+        IRGuestCsr csr,
+        IROperand  mask
+    );
+
+    IRValue emitCsrClearBits(
+        IRGuestCsr csr,
+        IROperand  mask
     );
 
     IRValue emitArithmetic(

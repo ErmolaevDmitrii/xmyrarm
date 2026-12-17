@@ -53,8 +53,7 @@ using IROperand = std::variant<
 enum class IRKind : uint8_t {
     ReadRegister,
     WriteRegister,
-    ReadCsr,
-    WriteCsr,
+    CsrAccess,
     Arithmetic,
     Logic,
     Shift,

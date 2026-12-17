@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <expected>
 
 namespace xmyrarm {
 
@@ -13,6 +14,22 @@ struct GuestRegisterInfo {
     unsigned bitWidth;
     bool readsAsZero;
 };
+
+enum class CsrAccessError {
+    InvalidCsr,
+    ReadOnly,
+    AccessDenied
+};
+
+using ReadCsrResult = std::expected<
+    std::uint64_t,
+    CsrAccessError
+>;
+
+using WriteCsrResult = std::expected<
+    void,
+    CsrAccessError
+>;
 
 class CPUState {
 public:
@@ -70,6 +87,17 @@ public:
 
     [[nodiscard]]
     virtual const void* data() const noexcept = 0;
+
+    [[nodiscard]]
+    virtual ReadCsrResult
+    readCsr(const std::uint32_t& addr) const noexcept = 0;
+
+    [[nodiscard]]
+    virtual WriteCsrResult
+    writeCsr(
+        const std::uint32_t& addr,
+        const std::uint64_t& value
+    ) noexcept = 0;
 };
 
 }

@@ -581,6 +581,12 @@ IRInterpreter::getHandlers(const IRInstruction& instruction) {
                 &IRInterpreter::executeBitManipulation<M::Validate>,
                 &IRInterpreter::executeBitManipulation<M::Prepared>
             });
+        case K::CsrAccess:
+            return checkedType(dynamic_cast<const ir::IRCsrAccessInstruction*>(&instruction), {
+                &IRInterpreter::executeCsrAccess<M::Checked>,
+                &IRInterpreter::executeCsrAccess<M::Validate>,
+                &IRInterpreter::executeCsrAccess<M::Prepared>
+            });
     }
     return std::unexpected(IRExecutionErrorCode::UnsupportedOperation);
 }
@@ -2098,6 +2104,218 @@ IRInterpreter::executeSystem(
                 .code = IRExecutionErrorCode::UnsupportedOperation
             });
     }
+}
+
+template<IRInterpreter::ExecutionMode Mode>
+IRInterpreter::ExecutionResult
+IRInterpreter::executeCsrAccess(
+    const ir::IRInstruction& instruction,
+    IRExecutionContext*      executionContext
+) const {
+    using ir::CsrOperation;
+    using ir::IRCsrAccessInstruction;
+
+    const auto& csrAccess =
+        static_cast<const IRCsrAccessInstruction&>(instruction);
+
+    const auto params = csrAccess.getParameters();
+
+    switch (params.operation) {
+        case CsrOperation::READ: {
+            const auto destination = csrAccess.getDestination();
+
+            if constexpr (Mode != ExecutionMode::Prepared) {
+                if (!csrAccess.getSources().empty() || !destination) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidInstruction
+                    });
+                }
+
+                if (destination->type != params.csr.type) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidDestination
+                    });
+                }
+            }
+
+            if constexpr (Mode == ExecutionMode::Validate) {
+                return continueExecution;
+            }
+
+            auto& context = *executionContext;
+            const auto readResult = context.cpuState().readCsr(params.csr.address);
+
+            if (!readResult) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::GuestCsrAccessFailed
+                });
+            }
+
+            const auto destinationResult = defineDestination(
+                *destination,
+                *readResult,
+                context
+            );
+
+            if (!destinationResult) {
+                return std::unexpected(toExecutionError(
+                    destinationResult.error()
+                ));
+            }
+
+            return continueExecution;
+        }
+
+        case CsrOperation::WRITE: {
+            const auto sources = csrAccess.getSources();
+
+            if constexpr (Mode != ExecutionMode::Prepared) {
+                if (sources.size() != 1 || csrAccess.hasDestination()) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidInstruction
+                    });
+                }
+
+                const auto sourceType = std::visit(
+                    [](const auto& operand) { return operand.type; },
+                    sources.front()
+                );
+                if (sourceType != params.csr.type) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidOperandType
+                    });
+                }
+            }
+
+            if constexpr (Mode == ExecutionMode::Validate) {
+                return continueExecution;
+            }
+
+            auto& context = *executionContext;
+            const auto valueResult = resolveOperand(
+                sources.front(),
+                context
+            );
+
+            if (!valueResult) {
+                return std::unexpected(toExecutionError(
+                    valueResult.error()
+                ));
+            }
+
+            const auto writeResult = context.cpuState().writeCsr(
+                params.csr.address,
+                *valueResult
+            );
+
+            if (!writeResult) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::GuestCsrAccessFailed
+                });
+            }
+
+            return continueExecution;
+        }
+
+        case CsrOperation::SWAP:
+        case CsrOperation::SET_BITS:
+        case CsrOperation::CLEAR_BITS: {
+            const auto sources     = csrAccess.getSources();
+            const auto destination = csrAccess.getDestination();
+
+            if constexpr (Mode != ExecutionMode::Prepared) {
+                if (sources.size() != 1 || !destination) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidInstruction
+                    });
+                }
+
+                const auto sourceType = std::visit(
+                    [](const auto& operand) { return operand.type; },
+                    sources.front()
+                );
+                if (sourceType != params.csr.type || getTypeBitWidth(sourceType) == 0) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidOperandType
+                    });
+                }
+
+                if (destination->type != params.csr.type) {
+                    return std::unexpected(IRExecutionError{
+                        .code = IRExecutionErrorCode::InvalidDestination
+                    });
+                }
+            }
+
+            if constexpr (Mode == ExecutionMode::Validate) {
+                return continueExecution;
+            }
+
+            auto& context = *executionContext;
+            const auto valueResult = resolveOperand(
+                sources.front(),
+                context
+            );
+
+            if (!valueResult) {
+                return std::unexpected(toExecutionError(
+                    valueResult.error()
+                ));
+            }
+
+            const auto existingValue = context.getValue(*destination);
+            if (existingValue || existingValue.error() != IRExecutionContextError::UndefinedSSAValue) {
+                return std::unexpected(toExecutionError(
+                    IRExecutionContextError::DuplicateSSAValue
+                ));
+            }
+
+            const auto readResult = context.cpuState().readCsr(params.csr.address);
+
+            if (!readResult) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::GuestCsrAccessFailed
+                });
+            }
+
+            auto newValue = *valueResult;
+            if (params.operation == CsrOperation::SET_BITS) {
+                newValue = *readResult | *valueResult;
+            } else if (params.operation == CsrOperation::CLEAR_BITS) {
+                newValue = *readResult & ~*valueResult;
+            }
+
+            const auto writeResult = context.cpuState().writeCsr(
+                params.csr.address,
+                truncateToType(newValue, params.csr.type)
+            );
+
+            if (!writeResult) {
+                return std::unexpected(IRExecutionError{
+                    .code = IRExecutionErrorCode::GuestCsrAccessFailed
+                });
+            }
+
+            const auto destinationResult = defineDestination(
+                *destination,
+                *readResult,
+                context
+            );
+
+            if (!destinationResult) {
+                return std::unexpected(toExecutionError(destinationResult.error()));
+            }
+
+            return continueExecution;
+        }
+
+        default:
+            break;
+    }
+
+    return std::unexpected(IRExecutionError{
+        .code = IRExecutionErrorCode::UnsupportedOperation
+    });
 }
 
 }

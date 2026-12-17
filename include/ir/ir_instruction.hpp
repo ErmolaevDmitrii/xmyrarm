@@ -14,5 +14,6 @@
 #include "instruction/store.hpp"
 #include "instruction/system.hpp"
 #include "instruction/bit_manipulation.hpp"
+#include "instruction/csr_access.hpp"
 
 #endif

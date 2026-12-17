@@ -40,6 +40,11 @@ struct IRGuestRegister {
     IRType        type;
 };
 
+struct IRGuestCsr {
+    std::uint32_t address;
+    IRType        type;
+};
+
 using IROperand = std::variant<
     IRValue,
     IRImmediate
@@ -48,6 +53,7 @@ using IROperand = std::variant<
 enum class IRKind : uint8_t {
     ReadRegister,
     WriteRegister,
+    CsrAccess,
     Arithmetic,
     Logic,
     Shift,

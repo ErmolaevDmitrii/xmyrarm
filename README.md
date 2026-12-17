@@ -195,9 +195,11 @@ The expected exit status is `42`.
 | RV32I control flow and system | `beq`, `bne`, `blt`, `bltu`, `bge`, `bgeu`, `jal`, `jalr`, `ecall` |
 | RV32M | `mul`, `mulh`, `mulhsu`, `mulhu`, `div`, `divu`, `rem`, `remu` |
 | RV32 Zbb | `andn`, `orn`, `xnor`, `clz`, `ctz`, `cpop`, `min`, `minu`, `max`, `maxu`, `sext.b`, `sext.h`, `zext.h`, `rol`, `ror`, `rori`, `orc.b`, `rev8` |
+| RV32 Zicsr (interpreter only) | `csrrw`, `csrrs`, `csrrc`, `csrrwi`, `csrrsi`, `csrrci` |
 
+- The interpreter supports CSR access to `fflags` (`0x001`), `frm` (`0x002`), and `fcsr` (`0x003`).
 - `auipc`, `fence`, and `ebreak` decode successfully, then fail during lifting.
-- Both modes fetch 4-byte instructions at 4-byte-aligned guest PCs. Compressed instructions, RV64 instructions, CSR instructions, `fence.i`, and the floating-point and vector extensions are unsupported.
+- Both modes fetch 4-byte instructions at 4-byte-aligned guest PCs. Compressed instructions, RV64 instructions, `fence.i`, and the floating-point and vector extensions are unsupported.
 - A decode or lift failure stops execution at the reported guest PC. Check the disassembly when an ELF built with `-march=rv32im_zbb` fails. The toolchain can still emit `auipc`.
 
 ### ELF and syscalls

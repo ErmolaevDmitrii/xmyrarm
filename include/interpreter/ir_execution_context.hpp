@@ -114,8 +114,8 @@ public:
 private:
     CPUState&       cpuState_;
     GuestMemory&    memory_;
-    IRValueStorage& values_;
     std::optional<IRValueStorage> ownedValues_;
+    IRValueStorage& values_;
 };
 
 }

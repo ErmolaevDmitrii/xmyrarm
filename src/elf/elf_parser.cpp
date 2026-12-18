@@ -85,6 +85,10 @@ ELFParser::parse(
         };
 
         if (fileSize != 0) {
+            if (fileSize > result.data.max_size()) {
+                return std::unexpected(Error::InvalidSegment);
+            }
+            const auto hostFileSize = static_cast<std::size_t>(fileSize);
             const char* data = segment->get_data();
 
             if (data == nullptr) {
@@ -93,12 +97,12 @@ ELFParser::parse(
                 );
             }
 
-            result.data.resize(fileSize);
+            result.data.resize(hostFileSize);
 
             std::memcpy(
                 result.data.data(),
                 data,
-                fileSize
+                hostFileSize
             );
         }
 

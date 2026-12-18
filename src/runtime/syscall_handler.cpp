@@ -1,5 +1,9 @@
 #include "runtime/syscall_handler.hpp"
 
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+
 namespace xmyrarm {
 namespace runtime {
 
@@ -29,23 +33,35 @@ fail(GuestErrno error) noexcept {
 std::int32_t
 translateHostError(int error) noexcept {
     switch (error) {
+#ifdef EINTR
         case EINTR:
             return fail(GuestErrno::Interrupted);
+#endif
 
+#ifdef EBADF
         case EBADF:
             return fail(GuestErrno::BadFileDescriptor);
+#endif
 
+#ifdef EAGAIN
         case EAGAIN:
             return fail(GuestErrno::TryAgain);
+#endif
 
+#ifdef EFAULT
         case EFAULT:
             return fail(GuestErrno::BadAddress);
+#endif
 
+#ifdef EINVAL
         case EINVAL:
             return fail(GuestErrno::InvalidArgument);
+#endif
 
+#ifdef EPIPE
         case EPIPE:
             return fail(GuestErrno::BrokenPipe);
+#endif
 
         default:
             return fail(GuestErrno::IOError);
@@ -125,7 +141,7 @@ SyscallHandler::handleRead(
     std::uint32_t size,
     GuestMemory&  memory
 ) {
-    if (fd != STDIN_FILENO) {
+    if (fd != 0) {
         return fail(
             GuestErrno::BadFileDescriptor
         );
@@ -148,13 +164,10 @@ SyscallHandler::handleRead(
         );
     }
 
-    const auto bytesRead = ::read(
-        STDIN_FILENO,
-        buffer->data(),
-        buffer->size()
-    );
-
-    if (bytesRead < 0) {
+    std::clearerr(stdin);
+    errno = 0;
+    const auto bytesRead = std::fread(buffer->data(), 1, buffer->size(), stdin);
+    if (bytesRead == 0 && std::ferror(stdin)) {
         return translateHostError(errno);
     }
 
@@ -170,15 +183,15 @@ SyscallHandler::handleWrite(
     std::uint32_t      size,
     const GuestMemory& memory
 ) {
-    int hostFD;
+    std::FILE* stream;
 
     switch (fd) {
         case 1:
-            hostFD = STDOUT_FILENO;
+            stream = stdout;
             break;
 
         case 2:
-            hostFD = STDERR_FILENO;
+            stream = stderr;
             break;
 
         default:
@@ -204,13 +217,10 @@ SyscallHandler::handleWrite(
         );
     }
 
-    const auto bytesWritten = ::write(
-        hostFD,
-        buffer->data(),
-        buffer->size()
-    );
-
-    if (bytesWritten < 0) {
+    std::clearerr(stream);
+    errno = 0;
+    const auto bytesWritten = std::fwrite(buffer->data(), 1, buffer->size(), stream);
+    if (bytesWritten == 0 || (bytesWritten == buffer->size() && std::fflush(stream) == EOF)) {
         return translateHostError(errno);
     }
 

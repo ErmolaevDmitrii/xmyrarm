@@ -1,5 +1,4 @@
 #include <iostream>
-#include <memory>
 #include <vector>
 #include <cstdint>
 #include <cstddef>
@@ -14,38 +13,20 @@
 #include "riscv/ir_lifter.hpp"
 #include "riscv/cpu_state.hpp"
 
-#include "arm64/encoder/encoder.hpp"
-
-#include "arm64/machine_ir/instruction_selector.hpp"
-#include "arm64/machine_ir/machine_ir_pass_manager.hpp"
-
-#include "macos/memory_allocator.hpp"
-
 #include "runtime/guest_memory.hpp"
-#include "runtime/translator.hpp"
 #include "runtime/execution_engine.hpp"
 #include "runtime/interpreter_block_executor.hpp"
-#include "runtime/jit_block_executor.hpp"
 
 
 using namespace xmyrarm;
 using namespace xmyrarm::riscv;
-using namespace xmyrarm::arm64;
-using namespace xmyrarm::macos;
 using namespace xmyrarm::runtime;
 
 
 namespace {
 
-enum class ExecutionMode {
-    Interpreter,
-    JIT
-};
-
 constexpr std::uint32_t stackTop = 0x80000000;
 constexpr std::size_t   stackSize = 1ULL << 20;
-
-constexpr std::size_t   jitMemorySize = 16ULL << 20;
 
 constexpr std::uint32_t stackBottom =
     stackTop - stackSize;
@@ -145,12 +126,10 @@ initializeGuestStack(
     stackWords.push_back(0); // AT_NULL value
 
 
-    const std::size_t frameSize =
-        stackWords.size() * sizeof(std::uint32_t);
-
-    if (frameSize > sp - stackBottom) {
+    if (stackWords.size() > (sp - stackBottom) / sizeof(std::uint32_t)) {
         return false;
     }
+    const std::size_t frameSize = stackWords.size() * sizeof(std::uint32_t);
 
     sp -= static_cast<std::uint32_t>(frameSize);
 
@@ -242,47 +221,6 @@ printExecutionError(
                       << static_cast<unsigned>(*irError.memoryError) << '\n';
         }
     }
-
-    if (!error.translationError) {
-        return;
-    }
-
-    const auto& translationError =
-        *error.translationError;
-
-    std::cerr
-        << "Translation error code: "
-        << static_cast<unsigned>(
-            translationError.code
-        )
-        << '\n'
-        << "Translation error PC: 0x"
-        << std::hex
-        << translationError.guestPC
-        << std::dec
-        << '\n';
-
-    if (translationError.blockBuildError) {
-        printBlockBuildError(*translationError.blockBuildError);
-    } else if (translationError.instructionIndex) {
-        std::cerr
-            << "Instruction index: "
-            << *translationError.instructionIndex
-            << '\n';
-    }
-
-    if (translationError.passError) {
-        const auto& passError =
-            *translationError.passError;
-
-        std::cerr
-            << "Failed pass: "
-            << passError.passName
-            << '\n'
-            << "Pass error code: "
-            << static_cast<unsigned>(passError.code)
-            << '\n';
-    }
 }
 
 int
@@ -298,34 +236,6 @@ runGuest(BlockExecutor& executor, CPUState& cpuState) {
     return static_cast<int>(*result & 0xFFu);
 }
 
-int
-runJIT(
-    RV32IM_ZbbCPUState& cpuState,
-    GuestMemory& guestMemory,
-    RV32IM_ZbbDecoder& decoder,
-    RV32IM_ZbbIRLifter& irLifter
-) {
-    MacOSMemoryAllocator memoryAllocator(jitMemorySize);
-    if (memoryAllocator.getCapacity() != jitMemorySize) {
-        std::cerr << "JIT memory allocation failed\n";
-        return EXIT_FAILURE;
-    }
-
-    const auto registersOffset = cpuState.getRegisterOffset(0);
-    if (!registersOffset) {
-        std::cerr << "Guest register storage offset unavailable\n";
-        return EXIT_FAILURE;
-    }
-
-    ARM64InstructionSelector instructionSelector;
-    ARM64Encoder encoder;
-    ARM64MachineIRPassManager passManager{*registersOffset, cpuState.getPCOffset()};
-    Translator translator{decoder, irLifter, instructionSelector, passManager,
-                          encoder, memoryAllocator};
-    JITBlockExecutor executor{translator, guestMemory};
-    return runGuest(executor, cpuState);
-}
-
 }
 
 
@@ -337,13 +247,12 @@ int main(int argc, char** argv) {
 
     // 1. Validate command-line arguments.
 
-    ExecutionMode mode = ExecutionMode::Interpreter;
     int guestIndex = 1;
     if (guestIndex < argc) {
         const std::string_view option = argv[guestIndex];
         if (option == "--mode=jit") {
-            mode = ExecutionMode::JIT;
-            ++guestIndex;
+            std::cerr << "This build supports interpreter mode only\n";
+            return EXIT_FAILURE;
         } else if (option == "--mode=interpreter") {
             ++guestIndex;
         }
@@ -358,7 +267,7 @@ int main(int argc, char** argv) {
 
     if (guestIndex >= argc) {
         std::cerr << "Usage: " << argv[0]
-                  << " [--mode=interpreter|--mode=jit] [--] <riscv-elf> [arguments...]\n";
+                  << " [--mode=interpreter] [--] <riscv-elf> [arguments...]\n";
         return EXIT_FAILURE;
     }
 
@@ -366,7 +275,9 @@ int main(int argc, char** argv) {
     // Let failed pipe writes return EPIPE instead of
     // terminating the host process.
 
+#ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);
+#endif
 
 
     // 2. Parse guest ELF.
@@ -479,10 +390,6 @@ int main(int argc, char** argv) {
 
     RV32IM_ZbbDecoder decoder;
     RV32IM_ZbbIRLifter irLifter;
-    if (mode == ExecutionMode::JIT) {
-        return runJIT(cpuState, guestMemory, decoder, irLifter);
-    }
-
     RV32BlockLifter blockLifter{decoder, irLifter};
     InterpreterBlockExecutor executor{blockLifter, guestMemory};
     return runGuest(executor, cpuState);

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(xmyrarm LANGUAGES CXX ASM)
+project(xmyrarm LANGUAGES CXX)
 
 include(FetchContent)
 
@@ -22,39 +22,24 @@ add_executable(xmyrarm
     src/elf/elf_parser.cpp
     src/riscv/decoder.cpp
     src/riscv/ir_lifter.cpp
-    src/arm64/instruction/instruction_operand.cpp
-    src/arm64/instruction/instruction.cpp
-    src/arm64/encoder/encoder_immediates.cpp
-    src/arm64/encoder/encoder.cpp
-    src/arm64/machine_ir/instruction_selector.cpp
-    src/arm64/machine_ir/machine_ir_pass_manager.cpp
-    src/arm64/machine_ir/register_liveness_pass.cpp
-    src/arm64/machine_ir/register_allocation_pass.cpp
-    src/arm64/machine_ir/block_exit_lowering_pass.cpp
-    src/arm64/machine_ir/verify_encodable_pass.cpp
-    src/arm64/machine_ir/memory_lowering_pass.cpp
-    src/macos/memory_allocator.cpp
     src/ir/ir_basic_block.cpp
     src/ir/lifter/ir_block_builder.cpp
     src/runtime/execution_engine.cpp
     src/runtime/guest_memory.cpp
     src/runtime/interpreter_block_executor.cpp
-    src/runtime/jit_block_executor.cpp
     src/runtime/rv32_block_lifter.cpp
     src/runtime/syscall_handler.cpp
-    src/runtime/translator.cpp
     src/ir_interpreter/ir_interpreter_context.cpp
     src/ir_interpreter/ir_interpreter.cpp
+    src/ir_interpreter/float32.cpp
 )
 
 target_include_directories(xmyrarm PRIVATE include)
 
-target_link_libraries(xmyrarm PRIVATE
-    elfio::elfio
-)
+target_link_libraries(xmyrarm PRIVATE elfio::elfio)
 
-target_compile_options(xmyrarm PRIVATE
-    -Wall
-    -Wextra
-#    -Wpedantics
-)
+if(MSVC)
+    target_compile_options(xmyrarm PRIVATE /W4)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(xmyrarm PRIVATE -Wall -Wextra)
+endif()

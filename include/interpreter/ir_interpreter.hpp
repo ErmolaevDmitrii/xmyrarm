@@ -164,6 +164,18 @@ private:
         const IRInstruction& instruction,
         IRExecutionContext*  executionContext
     ) const;
+
+    template<ExecutionMode Mode, typename FloatInstruction>
+    ExecutionResult executeFloat(
+        const IRInstruction& instruction,
+        IRExecutionContext* executionContext
+    ) const;
+
+    template<ExecutionMode Mode>
+    ExecutionResult executeBitcast(
+        const IRInstruction& instruction,
+        IRExecutionContext* executionContext
+    ) const;
 };
 
 class PreparedIRBlock {

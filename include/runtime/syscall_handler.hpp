@@ -3,9 +3,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <unistd.h>
-#include <cerrno>
-#include <algorithm>
 
 #include "../cpu_state.hpp"
 #include "guest_memory.hpp"

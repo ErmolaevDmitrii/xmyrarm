@@ -26,14 +26,16 @@ IRBlockBuilder::createValue(IRType type) {
 IRValue
 IRBlockBuilder::emitReadRegister(
     IRType        type,
-    std::uint32_t reg
+    std::uint32_t reg,
+    IRRegisterClass registerClass
 ) {
     IRValue dst = createValue(type);
 
     emit(std::make_unique<IRReadRegisterInstruction>(
         IRGuestRegister{
-            .id   = reg,
-            .type = type
+            .id = reg,
+            .type = type,
+            .registerClass = registerClass
         },
         dst
     ));
@@ -44,13 +46,15 @@ IRBlockBuilder::emitReadRegister(
 void
 IRBlockBuilder::emitWriteRegister(
     IRValue       value,
-    std::uint32_t reg
+    std::uint32_t reg,
+    IRRegisterClass registerClass
 ) {
     emit(std::make_unique<IRWriteRegisterInstruction>(
         value,
         IRGuestRegister{
-            .id   = reg,
-            .type = value.type
+            .id = reg,
+            .type = value.type,
+            .registerClass = registerClass
         }
     ));
 }
@@ -126,6 +130,92 @@ IRBlockBuilder::emitBitManipulation(BitManipulationOp op, IRType type, IROperand
         op, dst, source
     ));
     return dst;
+}
+
+IRValue
+IRBlockBuilder::emitFloatArithmetic(
+    FloatArithmeticParameters params,
+    IROperand lhs,
+    std::optional<IROperand> rhs
+) {
+    const auto destination = createValue(params.type);
+    emit(std::make_unique<IRFloatArithmeticInstruction>(params, destination, lhs, rhs));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatFused(
+    FloatFusedParameters params,
+    IROperand lhs,
+    IROperand rhs,
+    IROperand addend
+) {
+    const auto destination = createValue(params.type);
+    emit(std::make_unique<IRFloatFusedInstruction>(params, destination, lhs, rhs, addend));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatSign(
+    FloatSignParameters params,
+    IROperand magnitude,
+    IROperand sign
+) {
+    const auto destination = createValue(params.type);
+    emit(std::make_unique<IRFloatSignInstruction>(params, destination, magnitude, sign));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatMinMax(
+    FloatMinMaxParameters params,
+    IROperand lhs,
+    IROperand rhs
+) {
+    const auto destination = createValue(params.type);
+    emit(std::make_unique<IRFloatMinMaxInstruction>(params, destination, lhs, rhs));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatCompare(
+    FloatCompareParameters params,
+    IROperand lhs,
+    IROperand rhs
+) {
+    const auto destination = createValue(IRType::U32);
+    emit(std::make_unique<IRFloatCompareInstruction>(params, destination, lhs, rhs));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatConvert(
+    FloatConvertParameters params,
+    IROperand source
+) {
+    const auto destination = createValue(params.destinationType);
+    emit(std::make_unique<IRFloatConvertInstruction>(params, destination, source));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitFloatClassify(
+    FloatClassifyParameters params,
+    IROperand source
+) {
+    const auto destination = createValue(IRType::U32);
+    emit(std::make_unique<IRFloatClassifyInstruction>(params, destination, source));
+    return destination;
+}
+
+IRValue
+IRBlockBuilder::emitBitcast(
+    BitcastParameters params,
+    IROperand source
+) {
+    const auto destination = createValue(params.destinationType);
+    emit(std::make_unique<IRBitcastInstruction>(params, destination, source));
+    return destination;
 }
 
 IRValue

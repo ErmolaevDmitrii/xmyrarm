@@ -194,6 +194,57 @@ RV32IM_ZbbIRLifter::lift(
             return liftCsrrsi(*rvInstr, builder);
         case InstructionOpcode::CSRRCI:
             return liftCsrrci(*rvInstr, builder);
+        // Single-precision floating-point operations (F extension)
+        case InstructionOpcode::FLW:
+        case InstructionOpcode::FSW:
+            return liftFloatMemory(*rvInstr, builder);
+        case InstructionOpcode::FADD_S:
+            return liftFloatArithmetic(*rvInstr, builder, ir::FloatArithmeticOp::ADD);
+        case InstructionOpcode::FSUB_S:
+            return liftFloatArithmetic(*rvInstr, builder, ir::FloatArithmeticOp::SUB);
+        case InstructionOpcode::FMUL_S:
+            return liftFloatArithmetic(*rvInstr, builder, ir::FloatArithmeticOp::MUL);
+        case InstructionOpcode::FDIV_S:
+            return liftFloatArithmetic(*rvInstr, builder, ir::FloatArithmeticOp::DIV);
+        case InstructionOpcode::FSQRT_S:
+            return liftFloatArithmetic(*rvInstr, builder, ir::FloatArithmeticOp::SQRT);
+        case InstructionOpcode::FMADD_S:
+            return liftFloatFused(*rvInstr, builder, ir::FloatFusedOp::MADD);
+        case InstructionOpcode::FMSUB_S:
+            return liftFloatFused(*rvInstr, builder, ir::FloatFusedOp::MSUB);
+        case InstructionOpcode::FNMSUB_S:
+            return liftFloatFused(*rvInstr, builder, ir::FloatFusedOp::NMSUB);
+        case InstructionOpcode::FNMADD_S:
+            return liftFloatFused(*rvInstr, builder, ir::FloatFusedOp::NMADD);
+        case InstructionOpcode::FSGNJ_S:
+            return liftFloatSign(*rvInstr, builder, ir::FloatSignOp::COPY);
+        case InstructionOpcode::FSGNJN_S:
+            return liftFloatSign(*rvInstr, builder, ir::FloatSignOp::NEGATE);
+        case InstructionOpcode::FSGNJX_S:
+            return liftFloatSign(*rvInstr, builder, ir::FloatSignOp::XOR);
+        case InstructionOpcode::FMIN_S:
+            return liftFloatMinMax(*rvInstr, builder, ir::FloatMinMaxOp::MIN);
+        case InstructionOpcode::FMAX_S:
+            return liftFloatMinMax(*rvInstr, builder, ir::FloatMinMaxOp::MAX);
+        case InstructionOpcode::FEQ_S:
+            return liftFloatCompare(*rvInstr, builder, ir::CompareOp::EQUAL, false);
+        case InstructionOpcode::FLT_S:
+            return liftFloatCompare(*rvInstr, builder, ir::CompareOp::LESS, true);
+        case InstructionOpcode::FLE_S:
+            return liftFloatCompare(*rvInstr, builder, ir::CompareOp::LESSEQUAL, true);
+        case InstructionOpcode::FCVT_W_S:
+            return liftFloatConvert(*rvInstr, builder, IRType::F32, IRType::I32);
+        case InstructionOpcode::FCVT_WU_S:
+            return liftFloatConvert(*rvInstr, builder, IRType::F32, IRType::U32);
+        case InstructionOpcode::FCVT_S_W:
+            return liftFloatConvert(*rvInstr, builder, IRType::I32, IRType::F32);
+        case InstructionOpcode::FCVT_S_WU:
+            return liftFloatConvert(*rvInstr, builder, IRType::U32, IRType::F32);
+        case InstructionOpcode::FMV_X_W:
+        case InstructionOpcode::FMV_W_X:
+            return liftFloatMove(*rvInstr, builder);
+        case InstructionOpcode::FCLASS_S:
+            return liftFloatClassify(*rvInstr, builder);
         default:
             return std::unexpected(
                 IRLiftError::InvalidInstruction
@@ -206,6 +257,22 @@ namespace {
 
 bool isGuestRegister(std::optional<std::uint8_t> reg) {
     return reg && *reg < 32;
+}
+
+std::optional<ir::FloatRoundingMode> decodeFloatRoundingMode(std::optional<std::uint8_t> rm) {
+    using R = ir::FloatRoundingMode;
+    if (!rm) {
+        return std::nullopt;
+    }
+    switch (*rm) {
+        case 0: return R::NEAREST_EVEN;
+        case 1: return R::TOWARD_ZERO;
+        case 2: return R::TOWARD_NEGATIVE;
+        case 3: return R::TOWARD_POSITIVE;
+        case 4: return R::NEAREST_MAX_MAGNITUDE;
+        case 7: return R::DYNAMIC;
+        default: return std::nullopt;
+    }
 }
 
 }
@@ -303,6 +370,205 @@ RV32IM_ZbbIRLifter::WriteRegister(
         value,
         reg
     );
+}
+
+IRValue
+RV32IM_ZbbIRLifter::ReadFloatRegister(std::uint8_t reg, IRBlockBuilder& builder) {
+    return builder.emitReadRegister(IRType::F32, reg, ir::IRRegisterClass::FLOATING_POINT);
+}
+
+void
+RV32IM_ZbbIRLifter::WriteFloatRegister(std::uint8_t reg, IRValue value, IRBlockBuilder& builder) {
+    builder.emitWriteRegister(value, reg, ir::IRRegisterClass::FLOATING_POINT);
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatMemory(const GuestInstruction& instruction, IRBlockBuilder& builder) {
+    const auto& operands = instruction.operands;
+    const bool isLoad = instruction.opcode == InstructionOpcode::FLW;
+    const auto floatReg = isLoad ? operands.fd : operands.fs2;
+
+    if (!isGuestRegister(operands.rs1) || !isGuestRegister(floatReg) || !operands.imm ||
+        operands.imm->i32 < -2048 || operands.imm->i32 > 2047) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto base = ReadRegister(*operands.rs1, IRType::U32, builder);
+    const auto offset = builder.createImmediate(IRType::U32, static_cast<std::uint32_t>(operands.imm->i32));
+    const auto address = builder.emitArithmetic(ir::ArithmeticOp::ADD, IRType::U32, base, offset);
+
+    if (isLoad) {
+        const auto bits = builder.emitLoad({IRType::U32, ir::LoadExtension::NONE}, IRType::U32, address);
+        const auto value = builder.emitBitcast({IRType::U32, IRType::F32}, bits);
+        WriteFloatRegister(*floatReg, value, builder);
+    } else {
+        const auto value = ReadFloatRegister(*floatReg, builder);
+        const auto bits = builder.emitBitcast({IRType::F32, IRType::U32}, value);
+        builder.emitStore({IRType::U32, ir::StoreExtension::NONE}, address, bits);
+    }
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatArithmetic(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::FloatArithmeticOp operation
+) {
+    const auto& operands = instruction.operands;
+    const auto rounding = decodeFloatRoundingMode(operands.rm);
+    const bool unary = operation == ir::FloatArithmeticOp::SQRT;
+    if (!rounding || !isGuestRegister(operands.fd) || !isGuestRegister(operands.fs1) ||
+        (!unary && !isGuestRegister(operands.fs2))) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto lhs = ReadFloatRegister(*operands.fs1, builder);
+    std::optional<IROperand> rhs;
+    if (!unary) {
+        rhs = ReadFloatRegister(*operands.fs2, builder);
+    }
+    const auto value = builder.emitFloatArithmetic({operation, IRType::F32, *rounding}, lhs, rhs);
+    WriteFloatRegister(*operands.fd, value, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatFused(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::FloatFusedOp operation
+) {
+    const auto& operands = instruction.operands;
+    const auto rounding = decodeFloatRoundingMode(operands.rm);
+    if (!rounding || !isGuestRegister(operands.fd) || !isGuestRegister(operands.fs1) ||
+        !isGuestRegister(operands.fs2) || !isGuestRegister(operands.fs3)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto lhs = ReadFloatRegister(*operands.fs1, builder);
+    const auto rhs = ReadFloatRegister(*operands.fs2, builder);
+    const auto addend = ReadFloatRegister(*operands.fs3, builder);
+    const auto value = builder.emitFloatFused({operation, IRType::F32, *rounding}, lhs, rhs, addend);
+    WriteFloatRegister(*operands.fd, value, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatSign(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::FloatSignOp operation
+) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.fd) || !isGuestRegister(operands.fs1) || !isGuestRegister(operands.fs2)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto magnitude = ReadFloatRegister(*operands.fs1, builder);
+    const auto sign = ReadFloatRegister(*operands.fs2, builder);
+    const auto value = builder.emitFloatSign({operation, IRType::F32}, magnitude, sign);
+    WriteFloatRegister(*operands.fd, value, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatMinMax(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::FloatMinMaxOp operation
+) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.fd) || !isGuestRegister(operands.fs1) || !isGuestRegister(operands.fs2)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto lhs = ReadFloatRegister(*operands.fs1, builder);
+    const auto rhs = ReadFloatRegister(*operands.fs2, builder);
+    const auto value = builder.emitFloatMinMax({operation, IRType::F32}, lhs, rhs);
+    WriteFloatRegister(*operands.fd, value, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatCompare(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    ir::CompareOp operation,
+    bool signaling
+) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.fs1) || !isGuestRegister(operands.fs2)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto lhs = ReadFloatRegister(*operands.fs1, builder);
+    const auto rhs = ReadFloatRegister(*operands.fs2, builder);
+    const auto value = builder.emitFloatCompare({operation, IRType::F32, signaling}, lhs, rhs);
+    WriteRegister(*operands.rd, value, builder);
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatConvert(
+    const GuestInstruction& instruction,
+    IRBlockBuilder& builder,
+    IRType sourceType,
+    IRType destinationType
+) {
+    const auto& operands = instruction.operands;
+    const auto rounding = decodeFloatRoundingMode(operands.rm);
+    const bool floatToInteger = sourceType == IRType::F32;
+    const auto sourceReg = floatToInteger ? operands.fs1 : operands.rs1;
+    const auto destinationReg = floatToInteger ? operands.rd : operands.fd;
+    if (!rounding || !isGuestRegister(sourceReg) || !isGuestRegister(destinationReg)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const IROperand source = floatToInteger
+        ? IROperand{ReadFloatRegister(*sourceReg, builder)}
+        : ReadRegister(*sourceReg, sourceType, builder);
+    const auto value = builder.emitFloatConvert({sourceType, destinationType, *rounding}, source);
+    if (floatToInteger) {
+        WriteRegister(*destinationReg, value, builder);
+    } else {
+        WriteFloatRegister(*destinationReg, value, builder);
+    }
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatMove(const GuestInstruction& instruction, IRBlockBuilder& builder) {
+    const auto& operands = instruction.operands;
+    if (instruction.opcode == InstructionOpcode::FMV_X_W) {
+        if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.fs1)) {
+            return std::unexpected(IRLiftError::InvalidInstruction);
+        }
+        const auto source = ReadFloatRegister(*operands.fs1, builder);
+        const auto bits = builder.emitBitcast({IRType::F32, IRType::U32}, source);
+        WriteRegister(*operands.rd, bits, builder);
+    } else {
+        if (!isGuestRegister(operands.fd) || !isGuestRegister(operands.rs1)) {
+            return std::unexpected(IRLiftError::InvalidInstruction);
+        }
+        const auto bits = ReadRegister(*operands.rs1, IRType::U32, builder);
+        const auto value = builder.emitBitcast({IRType::U32, IRType::F32}, bits);
+        WriteFloatRegister(*operands.fd, value, builder);
+    }
+    return {};
+}
+
+IRLiftResult
+RV32IM_ZbbIRLifter::liftFloatClassify(const GuestInstruction& instruction, IRBlockBuilder& builder) {
+    const auto& operands = instruction.operands;
+    if (!isGuestRegister(operands.rd) || !isGuestRegister(operands.fs1)) {
+        return std::unexpected(IRLiftError::InvalidInstruction);
+    }
+
+    const auto source = ReadFloatRegister(*operands.fs1, builder);
+    const auto value = builder.emitFloatClassify({IRType::F32}, source);
+    WriteRegister(*operands.rd, value, builder);
+    return {};
 }
 
 IRLiftResult

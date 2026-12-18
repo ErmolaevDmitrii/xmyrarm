@@ -19,8 +19,7 @@ public:
 
     explicit IRBlockBuilder(IRBasicBlock& block)
         : next_value_id_ (0),
-          block_         (block),
-          isTerminated_  (false)
+          block_         (block)
         {}
 
     explicit IRBlockBuilder(const IRBlockBuilder&) = delete;
@@ -33,12 +32,14 @@ public:
 
     IRValue emitReadRegister(
         IRType        type,
-        std::uint32_t reg
+        std::uint32_t reg,
+        IRRegisterClass registerClass = IRRegisterClass::GENERAL_PURPOSE
     );
 
     void emitWriteRegister(
         IRValue       value,
-        std::uint32_t reg
+        std::uint32_t reg,
+        IRRegisterClass registerClass = IRRegisterClass::GENERAL_PURPOSE
     );
 
     IRValue emitCsrRead(
@@ -99,6 +100,52 @@ public:
         IROperand         source
     );
 
+    IRValue emitFloatArithmetic(
+        FloatArithmeticParameters params,
+        IROperand lhs,
+        std::optional<IROperand> rhs = std::nullopt
+    );
+
+    IRValue emitFloatFused(
+        FloatFusedParameters params,
+        IROperand lhs,
+        IROperand rhs,
+        IROperand addend
+    );
+
+    IRValue emitFloatSign(
+        FloatSignParameters params,
+        IROperand magnitude,
+        IROperand sign
+    );
+
+    IRValue emitFloatMinMax(
+        FloatMinMaxParameters params,
+        IROperand lhs,
+        IROperand rhs
+    );
+
+    IRValue emitFloatCompare(
+        FloatCompareParameters params,
+        IROperand lhs,
+        IROperand rhs
+    );
+
+    IRValue emitFloatConvert(
+        FloatConvertParameters params,
+        IROperand source
+    );
+
+    IRValue emitFloatClassify(
+        FloatClassifyParameters params,
+        IROperand source
+    );
+
+    IRValue emitBitcast(
+        BitcastParameters params,
+        IROperand source
+    );
+
     IRValue emitLoad(
         LoadParameters params,
         IRType         type,
@@ -133,7 +180,6 @@ public:
 private:
     std::uint64_t next_value_id_;
     IRBasicBlock& block_;
-    bool          isTerminated_;
 
     IRValue createValue(IRType type);
 

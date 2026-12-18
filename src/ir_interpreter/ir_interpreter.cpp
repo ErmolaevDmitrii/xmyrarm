@@ -1,4 +1,7 @@
 #include "interpreter/ir_interpreter.hpp"
+#include "float32.hpp"
+
+#include <array>
 
 namespace xmyrarm {
 namespace interpreter {
@@ -34,30 +37,12 @@ toExecutionError(
 
 [[nodiscard]]
 unsigned getTypeBitWidth(IRType type) noexcept {
-    switch (type) {
-        case IRType::I8:
-        case IRType::U8:
-            return 8;
-
-        case IRType::I16:
-        case IRType::U16:
-            return 16;
-
-        case IRType::I32:
-        case IRType::U32:
-            return 32;
-
-        case IRType::I64:
-        case IRType::U64:
-            return 64;
-    }
-
-    return 0;
+    return ir::isFloatType(type) ? 0 : ir::getIRTypeBitWidth(type);
 }
 
 [[nodiscard]]
 std::uint64_t getTypeMask(IRType type) noexcept {
-    const unsigned bits = getTypeBitWidth(type);
+    const unsigned bits = ir::getIRTypeBitWidth(type);
 
     if (bits == 0) {
         return 0;
@@ -152,12 +137,46 @@ IRExecutionContext::DefineValueResult defineDestination(
     );
 }
 
+bool isValidRegisterTransfer(IRGuestRegister reg, IRType valueType) noexcept {
+    if (!reg.hasValidType()) {
+        return false;
+    }
+    if (reg.registerClass == ir::IRRegisterClass::FLOATING_POINT) {
+        return valueType == reg.type;
+    }
+
+    const auto width = getTypeBitWidth(reg.type);
+    return (width == 32 || width == 64) && width == getTypeBitWidth(valueType);
+}
+
+IRInterpreter::OperationResult checkFloatRegister(const CPUState& cpu, GuestRegisterId index) {
+    const auto count = cpu.getFloatRegisterCount();
+    if (count == 0) {
+        return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::UnsupportedOperation});
+    }
+    if (index >= count) {
+        return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidGuestRegister});
+    }
+    return {};
+}
+
 [[nodiscard]]
 IRInterpreter::OperandResult readGuestRegister(
     const IRGuestRegister&    reg,
     const IRExecutionContext& context
 ) {
     const auto& cpu = context.cpuState();
+
+    if (reg.registerClass == ir::IRRegisterClass::FLOATING_POINT) {
+        if (const auto supported = checkFloatRegister(cpu, reg.id); !supported) {
+            return std::unexpected(supported.error());
+        }
+        const auto bits = cpu.readFloatRegister(reg.id);
+        if (!bits) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::GuestRegisterReadFailed});
+        }
+        return *bits;
+    }
 
     const auto info = cpu.getRegisterInfo(reg.id);
 
@@ -195,6 +214,16 @@ IRInterpreter::OperationResult writeGuestRegister(
     IRExecutionContext&    context
 ) {
     auto& cpu = context.cpuState();
+
+    if (reg.registerClass == ir::IRRegisterClass::FLOATING_POINT) {
+        if (const auto supported = checkFloatRegister(cpu, reg.id); !supported) {
+            return std::unexpected(supported.error());
+        }
+        if (cpu.writeFloatRegister(reg.id, static_cast<std::uint32_t>(value)) != CPUState::WriteRegisterResult::OK) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::GuestRegisterWriteFailed});
+        }
+        return {};
+    }
 
     const auto info = cpu.getRegisterInfo(reg.id);
 
@@ -507,6 +536,13 @@ IRInterpreter::getHandlers(const IRInstruction& instruction) {
         }
         return std::unexpected(IRExecutionErrorCode::InvalidInstruction);
     };
+    const auto floatHandlers = [&instruction, &checkedType]<typename T>() {
+        return checkedType(dynamic_cast<const T*>(&instruction), {
+            &IRInterpreter::executeFloat<M::Checked, T>,
+            &IRInterpreter::executeFloat<M::Validate, T>,
+            &IRInterpreter::executeFloat<M::Prepared, T>
+        });
+    };
 
     switch (instruction.kind()) {
         case K::Arithmetic:
@@ -587,8 +623,144 @@ IRInterpreter::getHandlers(const IRInstruction& instruction) {
                 &IRInterpreter::executeCsrAccess<M::Validate>,
                 &IRInterpreter::executeCsrAccess<M::Prepared>
             });
+        case K::FloatArithmetic:
+            return floatHandlers.operator()<ir::IRFloatArithmeticInstruction>();
+        case K::FloatFused:
+            return floatHandlers.operator()<ir::IRFloatFusedInstruction>();
+        case K::FloatSign:
+            return floatHandlers.operator()<ir::IRFloatSignInstruction>();
+        case K::FloatMinMax:
+            return floatHandlers.operator()<ir::IRFloatMinMaxInstruction>();
+        case K::FloatCompare:
+            return floatHandlers.operator()<ir::IRFloatCompareInstruction>();
+        case K::FloatConvert:
+            return floatHandlers.operator()<ir::IRFloatConvertInstruction>();
+        case K::FloatClassify:
+            return floatHandlers.operator()<ir::IRFloatClassifyInstruction>();
+        case K::Bitcast:
+            return checkedType(dynamic_cast<const ir::IRBitcastInstruction*>(&instruction), {
+                &IRInterpreter::executeBitcast<M::Checked>,
+                &IRInterpreter::executeBitcast<M::Validate>,
+                &IRInterpreter::executeBitcast<M::Prepared>
+            });
     }
     return std::unexpected(IRExecutionErrorCode::UnsupportedOperation);
+}
+
+namespace {
+
+std::optional<ir::FloatRoundingMode> effectiveRounding(ir::FloatRoundingMode rounding, const CPUState& cpu) {
+    using R = ir::FloatRoundingMode;
+    if (rounding != R::DYNAMIC) {
+        return rounding;
+    }
+    switch (cpu.readFloatRoundingMode()) {
+        case 0: return R::NEAREST_EVEN;
+        case 1: return R::TOWARD_ZERO;
+        case 2: return R::TOWARD_NEGATIVE;
+        case 3: return R::TOWARD_POSITIVE;
+        case 4: return R::NEAREST_MAX_MAGNITUDE;
+        default: return std::nullopt;
+    }
+}
+
+template<typename Parameters>
+float32::Result evaluateFloat(Parameters params, ir::FloatRoundingMode rounding,
+                              const std::array<std::uint32_t, 3>& inputs) {
+    const auto [a, b, c] = inputs;
+    if constexpr (std::is_same_v<Parameters, ir::FloatArithmeticParameters>) {
+        return float32::arithmetic(params.operation, rounding, a, b);
+    } else if constexpr (std::is_same_v<Parameters, ir::FloatFusedParameters>) {
+        return float32::fused(params.operation, rounding, a, b, c);
+    } else if constexpr (std::is_same_v<Parameters, ir::FloatSignParameters>) {
+        return float32::sign(params.operation, a, b);
+    } else if constexpr (std::is_same_v<Parameters, ir::FloatMinMaxParameters>) {
+        return float32::minMax(params.operation, a, b);
+    } else if constexpr (std::is_same_v<Parameters, ir::FloatCompareParameters>) {
+        return float32::compare(params.condition, params.signaling, a, b);
+    } else if constexpr (std::is_same_v<Parameters, ir::FloatConvertParameters>) {
+        return float32::convert(params, rounding, a);
+    } else {
+        static_assert(std::is_same_v<Parameters, ir::FloatClassifyParameters>);
+        return float32::classify(a);
+    }
+}
+
+}
+
+template<IRInterpreter::ExecutionMode Mode, typename FloatInstruction>
+IRInterpreter::ExecutionResult
+IRInterpreter::executeFloat(const ir::IRInstruction& instruction, IRExecutionContext* executionContext) const {
+    const auto& operation = static_cast<const FloatInstruction&>(instruction);
+    if constexpr (Mode != ExecutionMode::Prepared) {
+        if (!operation.isValid()) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidInstruction});
+        }
+    }
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
+    auto& cpu = context.cpuState();
+    if (cpu.getFloatRegisterCount() == 0) {
+        return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::UnsupportedOperation});
+    }
+
+    std::array<std::uint32_t, 3> inputs{};
+    const auto sources = operation.getSources();
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+        const auto operand = resolveOperand(sources[index], context);
+        if (!operand) {
+            return std::unexpected(toExecutionError(operand.error()));
+        }
+        inputs[index] = static_cast<std::uint32_t>(*operand);
+    }
+
+    const auto params = operation.getParameters();
+    auto rounding = ir::FloatRoundingMode::NEAREST_EVEN;
+    if constexpr (requires { params.roundingMode; }) {
+        const auto effective = effectiveRounding(params.roundingMode, cpu);
+        if (!effective) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidInstruction});
+        }
+        rounding = *effective;
+    }
+
+    const auto result = evaluateFloat(params, rounding, inputs);
+    const auto defined = defineDestination(*operation.getDestination(), result.bits, context);
+    if (!defined) {
+        return std::unexpected(toExecutionError(defined.error()));
+    }
+    if (result.flags != 0) {
+        cpu.accumulateFloatFlags(result.flags);
+    }
+    return continueExecution;
+}
+
+template<IRInterpreter::ExecutionMode Mode>
+IRInterpreter::ExecutionResult
+IRInterpreter::executeBitcast(const ir::IRInstruction& instruction, IRExecutionContext* executionContext) const {
+    const auto& bitcast = static_cast<const ir::IRBitcastInstruction&>(instruction);
+    if constexpr (Mode != ExecutionMode::Prepared) {
+        if (!bitcast.isValid()) {
+            return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidInstruction});
+        }
+    }
+    if constexpr (Mode == ExecutionMode::Validate) {
+        return continueExecution;
+    }
+
+    auto& context = *executionContext;
+    const auto bits = resolveOperand(bitcast.getSources().front(), context);
+    if (!bits) {
+        return std::unexpected(toExecutionError(bits.error()));
+    }
+    const auto defined = defineDestination(*bitcast.getDestination(), *bits, context);
+    if (!defined) {
+        return std::unexpected(toExecutionError(defined.error()));
+    }
+    return continueExecution;
 }
 
 template<IRInterpreter::ExecutionMode Mode>
@@ -1043,11 +1215,7 @@ IRInterpreter::executeReadRegister(
         });
     }
 
-    const unsigned sourceBits      = getTypeBitWidth(source.type);
-    const unsigned destinationBits = getTypeBitWidth(destination->type);
-
-    if (Mode != ExecutionMode::Prepared && ((sourceBits != 32 && sourceBits != 64) ||
-         sourceBits != destinationBits)) {
+    if (Mode != ExecutionMode::Prepared && !isValidRegisterTransfer(source, destination->type)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
@@ -1110,11 +1278,7 @@ IRInterpreter::executeWriteRegister(
         });
     }
 
-    const unsigned sourceBits      = getTypeBitWidth(source->type);
-    const unsigned destinationBits = getTypeBitWidth(destination.type);
-
-    if (Mode != ExecutionMode::Prepared && ((destinationBits != 32 && destinationBits != 64) ||
-         destinationBits != sourceBits)) {
+    if (Mode != ExecutionMode::Prepared && !isValidRegisterTransfer(destination, source->type)) {
         return std::unexpected(IRExecutionError{
             .code = IRExecutionErrorCode::InvalidOperandType
         });
@@ -1916,7 +2080,8 @@ IRInterpreter::executeJump(
     if constexpr (Mode == ExecutionMode::Validate) {
         if (linkRegister) {
             const auto* link = std::get_if<IRValue>(&sources[1]);
-            if (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type)) {
+            if (!link || linkRegister->registerClass != ir::IRRegisterClass::GENERAL_PURPOSE ||
+                !isValidRegisterTransfer(*linkRegister, link->type)) {
                 return std::unexpected(IRExecutionError{.code = IRExecutionErrorCode::InvalidOperandType});
             }
         }
@@ -1952,7 +2117,8 @@ IRInterpreter::executeJump(
     if (linkRegister) {
         const auto* link = std::get_if<IRValue>(&sources[1]);
         if (Mode != ExecutionMode::Prepared &&
-            (!link || getTypeBitWidth(link->type) != getTypeBitWidth(linkRegister->type))) {
+            (!link || linkRegister->registerClass != ir::IRRegisterClass::GENERAL_PURPOSE ||
+             !isValidRegisterTransfer(*linkRegister, link->type))) {
             return std::unexpected(IRExecutionError{
                 .code = IRExecutionErrorCode::InvalidOperandType
             });
@@ -2131,7 +2297,7 @@ IRInterpreter::executeCsrAccess(
                     });
                 }
 
-                if (destination->type != params.csr.type) {
+                if (destination->type != params.csr.type || getTypeBitWidth(destination->type) == 0) {
                     return std::unexpected(IRExecutionError{
                         .code = IRExecutionErrorCode::InvalidDestination
                     });
@@ -2180,7 +2346,7 @@ IRInterpreter::executeCsrAccess(
                     [](const auto& operand) { return operand.type; },
                     sources.front()
                 );
-                if (sourceType != params.csr.type) {
+                if (sourceType != params.csr.type || getTypeBitWidth(sourceType) == 0) {
                     return std::unexpected(IRExecutionError{
                         .code = IRExecutionErrorCode::InvalidOperandType
                     });

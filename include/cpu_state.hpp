@@ -89,6 +89,24 @@ public:
     virtual const void* data() const noexcept = 0;
 
     [[nodiscard]]
+    virtual std::size_t getFloatRegisterCount() const noexcept { return 0; }
+
+    [[nodiscard]]
+    virtual std::optional<std::uint32_t> readFloatRegister(GuestRegisterId) const noexcept {
+        return std::nullopt;
+    }
+
+    [[nodiscard]]
+    virtual WriteRegisterResult writeFloatRegister(GuestRegisterId, std::uint32_t) noexcept {
+        return WriteRegisterResult::ERROR;
+    }
+
+    [[nodiscard]]
+    virtual std::uint8_t readFloatRoundingMode() const noexcept { return 0; }
+
+    virtual void accumulateFloatFlags(std::uint8_t) noexcept {}
+
+    [[nodiscard]]
     virtual ReadCsrResult
     readCsr(const std::uint32_t& addr) const noexcept = 0;
 

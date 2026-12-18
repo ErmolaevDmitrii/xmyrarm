@@ -15,5 +15,13 @@
 #include "instruction/system.hpp"
 #include "instruction/bit_manipulation.hpp"
 #include "instruction/csr_access.hpp"
+#include "instruction/float_arithmetic.hpp"
+#include "instruction/float_fused.hpp"
+#include "instruction/float_sign.hpp"
+#include "instruction/float_min_max.hpp"
+#include "instruction/float_compare.hpp"
+#include "instruction/float_convert.hpp"
+#include "instruction/float_classify.hpp"
+#include "instruction/bitcast.hpp"
 
 #endif

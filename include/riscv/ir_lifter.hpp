@@ -268,6 +268,62 @@ private:
         IRBlockBuilder&         builder
     );
 
+    IRLiftResult liftFloatMemory(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder
+    );
+
+    IRLiftResult liftFloatArithmetic(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::FloatArithmeticOp operation
+    );
+
+    IRLiftResult liftFloatFused(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::FloatFusedOp operation
+    );
+
+    IRLiftResult liftFloatSign(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::FloatSignOp operation
+    );
+
+    IRLiftResult liftFloatMinMax(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::FloatMinMaxOp operation
+    );
+
+    IRLiftResult liftFloatCompare(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        ir::CompareOp operation,
+        bool signaling
+    );
+
+    IRLiftResult liftFloatConvert(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder,
+        IRType sourceType,
+        IRType destinationType
+    );
+
+    IRLiftResult liftFloatMove(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder
+    );
+
+    IRLiftResult liftFloatClassify(
+        const GuestInstruction& instruction,
+        IRBlockBuilder& builder
+    );
+
+    IRValue ReadFloatRegister(std::uint8_t reg, IRBlockBuilder& builder);
+    void WriteFloatRegister(std::uint8_t reg, IRValue value, IRBlockBuilder& builder);
+
     IROperand ReadRegister(
         const std::uint8_t& reg,
         const IRType&       type,

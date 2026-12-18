@@ -13,8 +13,23 @@ enum class IRType {
     I8 , U8,
     I16, U16,
     I32, U32,
-    I64, U64
+    I64, U64,
+    F32
 };
+
+constexpr unsigned getIRTypeBitWidth(IRType type) noexcept {
+    switch (type) {
+        case IRType::I8: case IRType::U8: return 8;
+        case IRType::I16: case IRType::U16: return 16;
+        case IRType::I32: case IRType::U32: case IRType::F32: return 32;
+        case IRType::I64: case IRType::U64: return 64;
+    }
+    return 0;
+}
+
+constexpr bool isFloatType(IRType type) noexcept {
+    return type == IRType::F32;
+}
 
 enum class CompareOp {
     EQUAL,
@@ -35,9 +50,25 @@ struct IRImmediate {
     IRType        type;
 };
 
+enum class IRRegisterClass {
+    GENERAL_PURPOSE,
+    FLOATING_POINT
+};
+
 struct IRGuestRegister {
     std::uint32_t id;
     IRType        type;
+    IRRegisterClass registerClass = IRRegisterClass::GENERAL_PURPOSE;
+
+    constexpr bool hasValidType() const noexcept {
+        switch (registerClass) {
+            case IRRegisterClass::GENERAL_PURPOSE:
+                return getIRTypeBitWidth(type) != 0 && !isFloatType(type);
+            case IRRegisterClass::FLOATING_POINT:
+                return isFloatType(type);
+        }
+        return false;
+    }
 };
 
 struct IRGuestCsr {
@@ -49,6 +80,10 @@ using IROperand = std::variant<
     IRValue,
     IRImmediate
 >;
+
+constexpr IRType getIROperandType(const IROperand& operand) noexcept {
+    return std::visit([](const auto& value) { return value.type; }, operand);
+}
 
 enum class IRKind : uint8_t {
     ReadRegister,
@@ -64,7 +99,14 @@ enum class IRKind : uint8_t {
     Store,
     System,
     BitManipulation,
-    // TODO other types, only limited essentials are represented
+    FloatArithmetic,
+    FloatFused,
+    FloatSign,
+    FloatMinMax,
+    FloatCompare,
+    FloatConvert,
+    FloatClassify,
+    Bitcast
 };
 
 class IRInstruction {

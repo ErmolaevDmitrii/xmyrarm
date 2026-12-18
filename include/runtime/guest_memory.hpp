@@ -28,12 +28,6 @@ struct MemoryPermissions {
     bool executable = false;
 };
 
-struct GuestMemoryRegion {
-    std::uint64_t     address;
-    std::size_t       size;
-    MemoryPermissions permissions;
-};
-
 class GuestMemory {
 public:
     static constexpr std::uint64_t addressSpaceSize =
@@ -55,7 +49,6 @@ public:
     >;
 
     GuestMemory() = default;
-    ~GuestMemory();
 
     GuestMemory(const GuestMemory&) = delete;
     GuestMemory& operator=(const GuestMemory&) = delete;
@@ -69,7 +62,7 @@ public:
     [[nodiscard]]
     Result mapRegion(
         std::uint64_t                 address,
-        std::size_t                   size,
+        std::uint64_t                 size,
         MemoryPermissions             permissions,
         std::span<const std::uint8_t> initialData = {}
     );
@@ -92,16 +85,6 @@ public:
         std::size_t   size
     );
 
-    [[nodiscard]]
-    std::uint8_t* data() noexcept {
-        return memory_;
-    }
-
-    [[nodiscard]]
-    const std::uint8_t* data() const noexcept {
-        return memory_;
-    }
-
 private:
     enum class AccessType : std::uint8_t {
         Read,
@@ -109,25 +92,27 @@ private:
         Execute
     };
 
+    struct Region {
+        std::uint64_t address;
+        MemoryPermissions permissions;
+        std::vector<std::uint8_t> bytes;
+    };
+
     [[nodiscard]]
     static bool isValidRange(
         std::uint64_t address,
-        std::size_t   size
+        std::uint64_t size
     ) noexcept;
 
     [[nodiscard]]
-    Result validateAccess(
+    std::expected<std::size_t, GuestMemoryError> findRegion(
         std::uint64_t address,
         std::size_t   size,
         AccessType    access
     ) const noexcept;
 
-private:
-    std::uint8_t* memory_     = nullptr;
-    std::size_t   pageSize_   = 0;
-    std::size_t   mappedSize_ = 0;
-
-    std::vector<GuestMemoryRegion> regions_;
+    bool initialized_ = false;
+    std::vector<Region> regions_;
 };
 
 }

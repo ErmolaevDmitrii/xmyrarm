@@ -22,6 +22,7 @@ class RV32IM_ZbbCPUState final : public CPUState {
 public:
     static constexpr std::size_t GPR_COUNT    = 32;
     static constexpr std::size_t GPR_REG_ZERO = 0;
+    static constexpr std::size_t FPR_COUNT    = 32;
 
     [[nodiscard]]
     ReadRegisterResult
@@ -115,6 +116,35 @@ public:
     }
 
     [[nodiscard]]
+    std::size_t getFloatRegisterCount() const noexcept override { return FPR_COUNT; }
+
+    [[nodiscard]]
+    std::optional<std::uint32_t> readFloatRegister(GuestRegisterId index) const noexcept override {
+        if (index >= FPR_COUNT) {
+            return std::nullopt;
+        }
+        return storage_.fpr[index];
+    }
+
+    [[nodiscard]]
+    WriteRegisterResult writeFloatRegister(GuestRegisterId index, std::uint32_t bits) noexcept override {
+        if (index >= FPR_COUNT) {
+            return WriteRegisterResult::ERROR;
+        }
+        storage_.fpr[index] = bits;
+        return WriteRegisterResult::OK;
+    }
+
+    [[nodiscard]]
+    std::uint8_t readFloatRoundingMode() const noexcept override {
+        return (storage_.fcsr >> 5) & 0x07u;
+    }
+
+    void accumulateFloatFlags(std::uint8_t flags) noexcept override {
+        storage_.fcsr |= flags & 0x1fu;
+    }
+
+    [[nodiscard]]
     ReadCsrResult
     readCsr(const std::uint32_t& addr) const noexcept override {
         switch (addr)
@@ -124,7 +154,7 @@ public:
                 return storage_.fcsr & 0x1F;
             case static_cast<std::uint32_t>
                 (CsrAddress::FRM):
-                return (storage_.fcsr >> 5) & 0x07;
+                return readFloatRoundingMode();
             case static_cast<std::uint32_t>
                 (CsrAddress::FCSR):
                 return storage_.fcsr & 0xFF;
@@ -170,6 +200,7 @@ private:
         std::uint32_t gpr[GPR_COUNT]{};
         std::uint32_t pc{};
         std::uint32_t fcsr{};
+        std::uint32_t fpr[FPR_COUNT]{};
     };
 
     static_assert(std::is_standard_layout_v<Storage>);

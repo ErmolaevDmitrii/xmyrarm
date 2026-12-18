@@ -7,7 +7,7 @@
 
 #include "block_exit_reason.hpp"
 #include "guest_memory.hpp"
-#include "translation_error.hpp"
+#include "rv32_block_lifter.hpp"
 #include "../cpu_state.hpp"
 #include "../interpreter/ir_execution_error.hpp"
 
@@ -15,9 +15,7 @@ namespace xmyrarm {
 namespace runtime {
 
 enum class ExecutionErrorCode : std::uint8_t {
-    TranslationFailed,
-    InvalidTranslationBlock,
-    UnexpectedBlockExit,
+    UnexpectedBlockExit = 2,
     BlockBuildingFailed,
     InterpretationFailed
 };
@@ -25,7 +23,6 @@ enum class ExecutionErrorCode : std::uint8_t {
 struct ExecutionError {
     ExecutionErrorCode code;
     std::uint64_t guestPC{};
-    std::optional<TranslationError> translationError{};
     std::optional<BlockBuildError> blockBuildError{};
     std::optional<interpreter::IRExecutionError> interpretationError{};
 };

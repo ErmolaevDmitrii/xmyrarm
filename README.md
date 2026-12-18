@@ -101,7 +101,7 @@ _start:
 ```
 
 ```sh
-riscv64-elf-gcc -march=rv32im_zbb -mabi=ilp32 \
+riscv64-unknown-elf-gcc -march=rv32im_zbb -mabi=ilp32 \
     -nostdlib -static -Wl,--no-relax -Wl,-e,_start \
     exit42.S -o exit42.elf
 
@@ -147,18 +147,56 @@ Other syscall numbers return `-ENOSYS`. Guest standard input and output use the 
 
 ## Testing
 
-In a Git checkout, build and run the instruction tests from the submodule with the `riscv64-elf` cross-toolchain. [Course test suite](https://gitlab.com/iDang3r/riscv-interpreter-task)
+After building the interpreter, run all 18 course tests from the repository root. Use a RISC-V GNU cross-toolchain whose linker supports `--no-relax-gp`. [Course test suite](https://gitlab.com/iDang3r/riscv-interpreter-task)
+
+| Group | Tests |
+| --- | --- |
+| `echo` | `test_echo` |
+| `exit_code_argv` | `test_exit_code_argv` |
+| `rv32i` | `test_add`, `test_sub` |
+| `rv32im` | `test_div`, `test_mul` |
+| `rv32imf` | `test_fadd`, `test_fdiv`, `test_fmul`, `test_fsub` |
+| `rv32imf_zbb` | `test_andn`, `test_or`, `test_shift`, `test_xor` |
+| `algo` | `quick_sort`, `sort`, `z_avl` |
+| `rec` | `fib` |
 
 ```sh
-git submodule update --init --recursive
-make -C tests CC=riscv64-elf-gcc AS=riscv64-elf-as \
-    CFLAGS='-mabi=ilp32 -std=c99 -ffreestanding'
+(
+    set -e
+    interpreter="$PWD/build/xmyrarm"
+    test -x "$interpreter"
+    git submodule update --init --recursive
+    make -C tests OBJ_DIR=obj/no-gp BIN_DIR=bin/no-gp \
+        CC="${RISCV_CC:-riscv64-unknown-elf-gcc}" \
+        AS="${RISCV_AS:-riscv64-unknown-elf-as}" \
+        CFLAGS='-mabi=ilp32 -std=c99 -ffreestanding' \
+        LDFLAGS='-mabi=ilp32 -nostartfiles -nostdlib -Wl,--no-relax-gp'
 
-for elf in tests/bin/rv32i/test_* tests/bin/rv32im/test_* \
-           tests/bin/rv32imf/test_* tests/bin/rv32imf_zbb/test_*; do
-    ./build/xmyrarm --mode=interpreter "$elf" || exit 1
-    printf 'PASS %s\n' "$elf"
-done
+    passed=0
+    failed=0
+    for group in echo exit_code_argv rv32i rv32im rv32imf rv32imf_zbb algo rec; do
+        for source in "tests/$group/"*.c; do
+            name=${source##*/}
+            name=${name%.c}
+            if (
+                cd "tests/bin/no-gp/$group" || exit 1
+                if [ -f runner.sh ]; then
+                    ./runner.sh "$interpreter"
+                else
+                    "$interpreter" "./$name"
+                fi
+            ); then
+                printf 'PASS %s/%s\n' "$group" "$name"
+                passed=$((passed + 1))
+            else
+                printf 'FAIL %s/%s\n' "$group" "$name"
+                failed=$((failed + 1))
+            fi
+        done
+    done
+    printf '%d passed, %d failed\n' "$passed" "$failed"
+    [ "$passed" -eq 18 ] && [ "$failed" -eq 0 ]
+)
 ```
 
-The pinned submodule's `make test` recipe has a shell syntax error. The loop runs the instruction tests directly. Omit the `CC` and `AS` overrides if your tools use the Makefile's default `riscv64-unknown-elf` prefix.
+The loop invokes the submodule's runners for echo and argument passing and runs the other guest ELFs directly. The `--no-relax-gp` flag prevents GP-relative accesses in guests whose startup code leaves `gp` unset. To use a toolchain installed with the `riscv64-elf` prefix, export `RISCV_CC=riscv64-elf-gcc` and `RISCV_AS=riscv64-elf-as` before running the test commands.
